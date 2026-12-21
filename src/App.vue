@@ -1,13 +1,31 @@
 <script setup lang="ts">
-import { useBoardStore } from './stores/board'
+import { onMounted } from 'vue'
+import TabBar from './components/TabBar.vue'
+import DesignView from './components/DesignView.vue'
+import { useWorkspaceStore } from './stores/workspace'
 
-const board = useBoardStore()
+const workspace = useWorkspaceStore()
+
+// Open with one design ready to go (Story 1.1).
+onMounted(() => {
+  if (workspace.designs.length === 0) {
+    workspace.addDesign()
+  }
+})
 </script>
 
 <template>
-  <main>
-    <h1>PerfDraw</h1>
-    <p>Scaffold OK — Vue + TypeScript + Pinia + Vite.</p>
-    <p>Default board: {{ board.height }} pads tall &times; {{ board.width }} pads wide.</p>
-  </main>
+  <div class="app">
+    <TabBar />
+    <DesignView />
+  </div>
 </template>
+
+<style>
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  background: var(--workspace-bg, #1e1e24);
+}
+</style>
