@@ -1,6 +1,14 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import BoardSide from './BoardSide.vue'
+import { useLibraryStore } from '../stores/library'
+import {
+  createDefaultBoard,
+  fitPlacement,
+  lowestPinOffset,
+  type PlacedComponent,
+  type Rotation,
+} from '../stores/board'
 import { useWorkspaceStore } from '../stores/workspace'
 
 /**
@@ -18,7 +26,8 @@ interface View {
 }
 
 const workspace = useWorkspaceStore()
-const board = computed(() => workspace.activeDesign?.board ?? { height: 27, width: 36 })
+const library = useLibraryStore()
+const board = computed(() => workspace.activeDesign?.board ?? createDefaultBoard())
 
 // View state per design so switching tabs keeps each design's framing.
 const views = reactive<Record<number, View>>({})
@@ -27,7 +36,11 @@ function ensureView(): View {
   const id = workspace.activeId ?? -1
   if (!views[id]) {
     // Slightly under 1 so the board body has a margin inside the pane.
-    views[id] = { cx: board.value.width / 2, cy: board.value.height / 2, zoom: 0.9 }
+    views[id] = {
+      cx: board.value.originX + board.value.width / 2,
+      cy: board.value.originY + board.value.height / 2,
+      zoom: 0.9,
+    }
   }
   return views[id]
 }
@@ -55,8 +68,12 @@ function measure(): void {
 onMounted(() => {
   measure()
   window.addEventListener('resize', measure)
+  window.addEventListener('keydown', onEscape)
 })
-onBeforeUnmount(() => window.removeEventListener('resize', measure))
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', measure)
+  window.removeEventListener('keydown', onEscape)
+})
 
 const MIN_ZOOM = 0.3
 const MAX_ZOOM = 40
@@ -70,7 +87,10 @@ function viewBoxFor(side: 'top' | 'bottom'): string {
   const size = sizes[side]
   const vh = (vw * size.h) / size.w
   const v = view.value
-  const vx = side === 'top' ? v.cx - vw / 2 : board.value.width - 1 - v.cx - vw / 2
+  const vx =
+    side === 'top'
+      ? v.cx - vw / 2
+      : board.value.originX + board.value.width - 1 - v.cx - vw / 2
   const vy = v.cy - vh / 2
   return `${vx} ${vy} ${vw} ${vh}`
 }
@@ -78,25 +98,132 @@ function viewBoxFor(side: 'top' | 'bottom'): string {
 function clampView(): void {
   const v = view.value
   v.zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, v.zoom))
-  v.cx = Math.min(board.value.width + 10, Math.max(-10, v.cx))
-  v.cy = Math.min(board.value.height + 10, Math.max(-10, v.cy))
+  v.cx = Math.min(
+    board.value.originX + board.value.width + 10,
+    Math.max(board.value.originX - 10, v.cx),
+  )
+  v.cy = Math.min(
+    board.value.originY + board.value.height + 10,
+    Math.max(board.value.originY - 10, v.cy),
+  )
+}
+
+// --- Epic 5: pending-component ghost and placement (Stories 5.1/5.3) ---
+
+interface GhostSpot {
+  x: number
+  y: number
+}
+
+const ghost = reactive<{ top: GhostSpot | null; bottom: GhostSpot | null }>({
+  top: null,
+  bottom: null,
+})
+
+// Quarter-turns applied by the wheel while a component is on the cursor.
+const ghostRot = ref<Rotation>(0)
+watch(
+  () => library.pendingGuid,
+  () => {
+    ghostRot.value = 0
+  },
+)
+
+/**
+ * Screen point → snapped physical pad coordinates, per pane. Uses the SVG's
+ * own screen transform so the snap box is centred exactly on the drawn pads,
+ * regardless of the pane label above the SVG or viewBox letterboxing (the
+ * old manual px→unit math measured from the pane top and drifted vertically).
+ */
+function pointFromEvent(
+  side: 'top' | 'bottom',
+  event: MouseEvent,
+): GhostSpot {
+  const el = side === 'top' ? topPaneEl.value : bottomPaneEl.value
+  const svg = el?.querySelector<SVGSVGElement>('svg')
+  const ctm = svg?.getScreenCTM()
+  if (!el || !svg || !ctm) return { x: 0, y: 0 }
+  const p = new DOMPoint(event.clientX, event.clientY).matrixTransform(ctm.inverse())
+  // The bottom pane's viewBox is in mirrored display coordinates; undo that.
+  const physX =
+    side === 'bottom'
+      ? board.value.originX + board.value.width - 1 - p.x
+      : p.x
+  return { x: Math.round(physX), y: Math.round(p.y) }
+}
+
+function onPaneMove(side: 'top' | 'bottom', event: MouseEvent): void {
+  if (!library.pendingComponent) return
+  ghost[side] = pointFromEvent(side, event)
+  ghost[side === 'top' ? 'bottom' : 'top'] = null
+}
+
+function onPaneLeave(side: 'top' | 'bottom'): void {
+  ghost[side] = null
+}
+
+/** Story 5.1/5.3: click places the pending component on this side. */
+function placeAt(side: 'top' | 'bottom', event: MouseEvent): void {
+  const comp = library.pendingComponent
+  const design = workspace.activeDesign
+  if (!comp || !design) return
+  // The ghost normally tracks the cursor; fall back to the click point so
+  // placement never depends on a mousemove having happened.
+  const spot = ghost[side] ?? pointFromEvent(side, event)
+  // The lowest-numbered pin lands on the clicked pad (Story 5.3 tweak).
+  const off = lowestPinOffset(comp, ghostRot.value)
+  const placed: PlacedComponent = {
+    id: crypto.randomUUID(),
+    guid: comp.guid,
+    side,
+    x: spot.x - off.x,
+    y: spot.y - off.y,
+    rotation: ghostRot.value,
+  }
+  // Story 3.3: keep it on the board, growing the board if needed.
+  fitPlacement(design.board, placed, comp)
+  design.board.components.push(placed)
+  library.setPending(null)
+  ghost.top = null
+  ghost.bottom = null
+}
+
+function onEscape(event: KeyboardEvent): void {
+  if (event.key === 'Escape' && library.pendingComponent) {
+    library.setPending(null)
+    ghost.top = null
+    ghost.bottom = null
+  }
 }
 
 // --- Story 3.4: wheel zoom, anchored at the cursor ---
 function onWheel(side: 'top' | 'bottom', event: WheelEvent): void {
   const el = side === 'top' ? topPaneEl.value : bottomPaneEl.value
   if (!el) return
+
+  // Story 5.3: while a component is on the cursor the wheel rotates it
+  // instead of zooming.
+  if (library.pendingComponent) {
+    ghostRot.value = (((ghostRot.value + (event.deltaY < 0 ? 1 : 3)) % 4) as Rotation)
+    return
+  }
   const rect = el.getBoundingClientRect()
   const px = event.clientX - rect.left
   const py = event.clientY - rect.top
   const ux = unitsPerPixel(side)
 
   // Physical board point under the cursor before zooming.
-  const vx = side === 'top' ? view.value.cx - (board.value.width / view.value.zoom) / 2 : board.value.width - 1 - view.value.cx - (board.value.width / view.value.zoom) / 2
-  const vy = view.value.cy - ((board.value.width / view.value.zoom) * sizes[side].h) / sizes[side].w / 2
+  const mirrorX = (physical: number): number =>
+    board.value.originX + board.value.width - 1 - physical
+  const vx =
+    side === 'top'
+      ? view.value.cx - (board.value.width / view.value.zoom) / 2
+      : mirrorX(view.value.cx) - (board.value.width / view.value.zoom) / 2
+  const vy =
+    view.value.cy - ((board.value.width / view.value.zoom) * sizes[side].h) / sizes[side].w / 2
   let physX = vx + px * ux
   const physY = vy + py * ux
-  if (side === 'bottom') physX = board.value.width - 1 - physX
+  if (side === 'bottom') physX = mirrorX(physX)
 
   const factor = event.deltaY < 0 ? 1.15 : 1 / 1.15
   view.value.zoom *= factor
@@ -106,9 +233,11 @@ function onWheel(side: 'top' | 'bottom', event: WheelEvent): void {
   const uxNew = unitsPerPixel(side)
   const vwNew = board.value.width / view.value.zoom
   const vhNew = (vwNew * sizes[side].h) / sizes[side].w
-  const vxNew = side === 'top' ? physX - px * uxNew : board.value.width - 1 - physX - px * uxNew
+  const vxNew =
+    side === 'top' ? physX - px * uxNew : mirrorX(physX) - px * uxNew
   const vyNew = physY - py * uxNew
-  view.value.cx = side === 'top' ? vxNew + vwNew / 2 : board.value.width - 1 - vxNew - vwNew / 2
+  view.value.cx =
+    side === 'top' ? vxNew + vwNew / 2 : mirrorX(vxNew + vwNew / 2)
   view.value.cy = vyNew + vhNew / 2
   clampView()
 }
@@ -117,6 +246,10 @@ function onWheel(side: 'top' | 'bottom', event: WheelEvent): void {
 let drag: { side: 'top' | 'bottom'; x: number; y: number } | null = null
 
 function onMouseDown(side: 'top' | 'bottom', event: MouseEvent): void {
+  if (event.button === 0 && library.pendingComponent) {
+    placeAt(side, event)
+    return
+  }
   if (event.button !== 2) return
   event.preventDefault()
   drag = { side, x: event.clientX, y: event.clientY }
@@ -159,29 +292,45 @@ onBeforeUnmount(() => {
     <div
       ref="topPaneEl"
       class="pane"
+      :class="{ placing: library.pendingComponent }"
       @wheel.prevent="onWheel('top', $event)"
       @mousedown="onMouseDown('top', $event)"
+      @mousemove="onPaneMove('top', $event)"
+      @mouseleave="onPaneLeave('top')"
     >
       <BoardSide
         :width="board.width"
         :height="board.height"
+        :origin-x="board.originX"
+        :origin-y="board.originY"
         :mirror="false"
         :view-box="viewBoxFor('top')"
         label="Top side"
+        :components="board.components"
+        :ghost="ghost.top"
+        :ghost-rotation="ghostRot"
       />
     </div>
     <div
       ref="bottomPaneEl"
       class="pane"
+      :class="{ placing: library.pendingComponent }"
       @wheel.prevent="onWheel('bottom', $event)"
       @mousedown="onMouseDown('bottom', $event)"
+      @mousemove="onPaneMove('bottom', $event)"
+      @mouseleave="onPaneLeave('bottom')"
     >
       <BoardSide
         :width="board.width"
         :height="board.height"
+        :origin-x="board.originX"
+        :origin-y="board.originY"
         :mirror="true"
         :view-box="viewBoxFor('bottom')"
         label="Bottom side"
+        :components="board.components"
+        :ghost="ghost.bottom"
+        :ghost-rotation="ghostRot"
       />
     </div>
   </div>
@@ -201,5 +350,9 @@ onBeforeUnmount(() => {
   min-width: 0;
   display: flex;
   overflow: hidden;
+}
+
+.pane.placing {
+  cursor: crosshair;
 }
 </style>

@@ -14,6 +14,11 @@ export interface Point {
 
 export interface Pin extends Point {
   name: string
+  /**
+   * Pin number: positive integer, unique within the component. Numbers need
+   * not start at 1 or be contiguous (Story 4.1).
+   */
+  number: number
 }
 
 export interface LibraryComponent {
@@ -45,9 +50,32 @@ export interface LibraryFileComponent {
   pins?: Pin[]
 }
 
+/**
+ * Pin numbers must be positive integers, unique within the component
+ * (Story 4.1). A component violating this is rejected so bad data never
+ * reaches the board.
+ */
+function validPins(raw: LibraryFileComponent): boolean {
+  const pins = Array.isArray(raw.pins) ? raw.pins : []
+  const seen = new Set<number>()
+  for (const p of pins) {
+    if (!p || !Number.isInteger(p.number) || p.number < 1) {
+      console.warn(`Component "${raw.name ?? '?'}" rejected: pin numbers must be positive integers.`)
+      return false
+    }
+    if (seen.has(p.number)) {
+      console.warn(`Component "${raw.name ?? '?'}" rejected: duplicate pin number ${p.number}.`)
+      return false
+    }
+    seen.add(p.number)
+  }
+  return true
+}
+
 export function normalizeComponent(raw: LibraryFileComponent): LibraryComponent | null {
   if (!raw || typeof raw.guid !== 'string' || !raw.guid) return null
   if (typeof raw.name !== 'string' || !raw.name) return null
+  if (!validPins(raw)) return null
   return {
     guid: raw.guid,
     name: raw.name,

@@ -1,27 +1,103 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import {
+  lowestPinOffset,
+  placedGeometry,
+  type PlacedComponent,
+  type Rotation,
+} from '../stores/board'
+import { useLibraryStore } from '../stores/library'
 
 /**
  * One side of the perfboard rendered as an SVG pad grid (Stories 3.1/3.2).
  * One user unit = one pad pitch (0.1"). The bottom side passes mirror=true
- * so placed components will appear flipped, as they do through the board.
+ * so content appears flipped, as it does through the board.
+ *
+ * Placed components (Epic 5): this side's components draw solid; the other
+ * side's draw as a faded see-through footprint (Story 5.2). `ghost` is the
+ * pending component following the cursor in this pane (Story 5.3).
  */
 const props = defineProps<{
   width: number
   height: number
+  originX: number
+  originY: number
   mirror: boolean
   viewBox: string
   label: string
+  components: PlacedComponent[]
+  ghost: { x: number; y: number } | null
+  ghostRotation: Rotation
 }>()
+
+const library = useLibraryStore()
+const mySide = props.mirror ? 'bottom' : 'top'
 
 const pads = computed(() => {
   const list: Array<{ x: number; y: number }> = []
-  for (let y = 0; y < props.height; y++) {
-    for (let x = 0; x < props.width; x++) {
-      list.push({ x: props.mirror ? props.width - 1 - x : x, y })
+  for (let y = props.originY; y < props.originY + props.height; y++) {
+    for (let x = props.originX; x < props.originX + props.width; x++) {
+      list.push({ x: screenX(x), y })
     }
   }
   return list
+})
+
+/**
+ * Physical x → this pane's display x. The bottom pane mirrors around the
+ * board's horizontal centre (the far pad, not coordinate zero).
+ */
+function screenX(x: number): number {
+  return props.mirror ? props.originX + props.width - 1 - x : x
+}
+
+interface DrawnComponent {
+  id: string
+  seeThrough: boolean
+  pins: Array<{ x: number; y: number; number: number }>
+  outline: string
+  label: string
+  labelX: number
+  labelY: number
+}
+
+const drawn = computed<DrawnComponent[]>(() => {
+  const out: DrawnComponent[] = []
+  for (const placed of props.components) {
+    // Look up the full library entry (not just visible ones) so layouts
+    // keep working when a part is tombstoned (Story 4.6).
+    const comp = library.components.find((c) => c.guid === placed.guid)
+    if (!comp) continue
+    const geo = placedGeometry(comp, placed)
+    out.push({
+      id: placed.id,
+      seeThrough: placed.side !== mySide,
+      pins: geo.pins.map((p) => ({ x: screenX(p.x), y: p.y, number: p.number })),
+      outline: geo.outline.map((p) => `${screenX(p.x)},${p.y}`).join(' '),
+      label: comp.name,
+      labelX: screenX(placed.x),
+      labelY: placed.y - 0.7,
+    })
+  }
+  // See-through footprints first, solid ones on top.
+  out.sort((a, b) => Number(a.seeThrough) - Number(b.seeThrough))
+  return out
+})
+
+const ghostDrawn = computed(() => {
+  const comp = library.pendingComponent
+  if (!props.ghost || !comp) return null
+  // Anchor the ghost so the lowest-numbered pin sits on the cursor pad.
+  const off = lowestPinOffset(comp, props.ghostRotation)
+  const geo = placedGeometry(comp, {
+    x: props.ghost.x - off.x,
+    y: props.ghost.y - off.y,
+    rotation: props.ghostRotation,
+  })
+  return {
+    pins: geo.pins.map((p) => ({ x: screenX(p.x), y: p.y })),
+    outline: geo.outline.map((p) => `${screenX(p.x)},${p.y}`).join(' '),
+  }
 })
 </script>
 
@@ -32,13 +108,49 @@ const pads = computed(() => {
       <!-- board body, slightly larger than the pad array -->
       <rect
         class="board-body"
-        :x="-1.5"
-        :y="-1.5"
+        :x="originX - 1.5"
+        :y="originY - 1.5"
         :width="width + 3"
         :height="height + 3"
         rx="0.8"
       />
       <circle v-for="pad in pads" :key="`${pad.x}-${pad.y}`" :cx="pad.x" :cy="pad.y" r="0.3" class="pad" />
+
+      <!-- placed components: see-through first, then this side -->
+      <g v-for="d in drawn" :key="d.id" class="comp" :class="{ see: d.seeThrough }">
+        <polygon :points="d.outline" class="outline" />
+        <circle
+          v-for="(pin, i) in d.pins"
+          :key="i"
+          :cx="pin.x"
+          :cy="pin.y"
+          r="0.26"
+          class="pin"
+        />
+        <text
+          v-for="(pin, i) in d.pins"
+          :key="`n${i}`"
+          :x="pin.x + 0.35"
+          :y="pin.y + 0.22"
+          class="pin-num"
+        >
+          {{ pin.number }}
+        </text>
+        <text :x="d.labelX" :y="d.labelY" class="comp-label">{{ d.label }}</text>
+      </g>
+
+      <!-- pending component ghost following the cursor -->
+      <g v-if="ghostDrawn" class="ghost">
+        <polygon :points="ghostDrawn.outline" class="outline" />
+        <circle
+          v-for="(pin, i) in ghostDrawn.pins"
+          :key="i"
+          :cx="pin.x"
+          :cy="pin.y"
+          r="0.26"
+          class="pin"
+        />
+      </g>
     </svg>
   </div>
 </template>
@@ -75,5 +187,46 @@ const pads = computed(() => {
   fill: #101410;
   stroke: #b87333;
   stroke-width: 0.12;
+}
+
+.outline {
+  fill: rgba(140, 170, 255, 0.1);
+  stroke: rgba(170, 195, 255, 0.85);
+  stroke-width: 0.12;
+}
+
+.pin {
+  fill: #f2d374;
+  stroke: rgba(0, 0, 0, 0.5);
+  stroke-width: 0.06;
+}
+
+/* See-through footprints: pins (and their numbers) stay full-colour so
+   they read as coming through the board; outline and label fade. */
+.comp.see .outline,
+.comp.see .comp-label {
+  opacity: 0.35;
+}
+
+.comp-label {
+  fill: rgba(255, 255, 255, 0.8);
+  font-size: 1px;
+  text-anchor: middle;
+  user-select: none;
+}
+
+.pin-num {
+  fill: rgba(255, 255, 255, 0.85);
+  font-size: 0.7px;
+  text-anchor: start;
+  user-select: none;
+}
+
+.ghost {
+  opacity: 0.7;
+}
+
+.ghost .outline {
+  stroke-dasharray: 0.5 0.3;
 }
 </style>

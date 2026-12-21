@@ -1,11 +1,11 @@
-import { createDefaultBoard, type BoardState } from '../stores/board'
+import { createDefaultBoard, normalizePlaced, type BoardState, type PlacedComponent } from '../stores/board'
 
 /**
  * The on-disk / in-localStorage shape of a layout file (Story 2.1).
  *
- * `components` and `wires` are present but empty for now — they get filled in
- * by Epics 5 and 6. Keeping the keys in the format now means files saved
- * today stay readable by later versions.
+ * `components` holds placed component instances (Epic 5); `wires` stays
+ * empty until Epic 6. Keeping both keys in the format from the start means
+ * files saved today stay readable by later versions.
  */
 
 export const LAYOUT_FORMAT = 'perfdraw-layout'
@@ -14,7 +14,6 @@ export const LAYOUT_VERSION = 1
 export interface SerializedDesign {
   title: string
   board: BoardState
-  components: unknown[]
   wires: unknown[]
 }
 
@@ -32,11 +31,36 @@ export function serializeDesigns(
     version: LAYOUT_VERSION,
     designs: designs.map((d) => ({
       title: d.title,
-      board: { ...d.board },
-      components: [],
+      board: {
+        height: d.board.height,
+        width: d.board.width,
+        originX: d.board.originX,
+        originY: d.board.originY,
+        components: d.board.components.map((c) => ({ ...c })),
+      },
       wires: [],
     })),
   }
+}
+
+/** Board with validated components; older files without them load empty. */
+function normalizeBoard(raw: unknown): BoardState {
+  if (raw && typeof raw === 'object') {
+    const b = raw as Record<string, unknown>
+    if (typeof b.height === 'number' && typeof b.width === 'number') {
+      const components = Array.isArray(b.components)
+        ? b.components
+            .map(normalizePlaced)
+            .filter((c): c is PlacedComponent => c !== null)
+        : []
+      // Files saved before boards could grow left/up have no origin; it
+      // defaults to 0, matching the old fixed-at-zero coordinate frame.
+      const originX = typeof b.originX === 'number' ? b.originX : 0
+      const originY = typeof b.originY === 'number' ? b.originY : 0
+      return { height: b.height, width: b.width, originX, originY, components }
+    }
+  }
+  return createDefaultBoard()
 }
 
 /** Parse and validate a layout file; throws on anything unrecognized. */
@@ -53,13 +77,7 @@ export function parseLayoutFile(text: string): LayoutFile {
     version: typeof data.version === 'number' ? data.version : 1,
     designs: data.designs.map((d) => ({
       title: typeof d?.title === 'string' && d.title ? d.title : 'Design',
-      board:
-        d?.board &&
-        typeof d.board.height === 'number' &&
-        typeof d.board.width === 'number'
-          ? { height: d.board.height, width: d.board.width }
-          : createDefaultBoard(),
-      components: Array.isArray(d?.components) ? d.components : [],
+      board: normalizeBoard(d?.board),
       wires: Array.isArray(d?.wires) ? d.wires : [],
     })),
   }

@@ -108,9 +108,11 @@ As a user, I want the board rendered with 0.1" hole spacing so that placements a
 the physical perfboard grid.
 
 **Story 3.3 — Default board size with auto-expansion**
-As a user, I want the board to default to 27 pads tall by 36 pads wide and to automatically
-expand when a component is placed partially or completely off the edge, so that I can grow the
-board as my design grows without having to resize it manually.
+As a user, I want the board to default to 27 pads tall by 36 pads wide and to grow automatically
+in any direction when a component's pins would otherwise hang off an edge, so that I can grow the
+board as my design grows without having to resize it manually. Only pin positions trigger growth —
+the component's body outline is allowed to overhang the board edge, and a placed component is never
+shifted away from where I clicked it.
 
 **Story 3.4 — Mouse-wheel zoom**
 As a user, I want to zoom the view in and out with the mouse wheel, so that I can work on fine
@@ -122,6 +124,15 @@ the board. Both board views pan together such that I am always looking at the sa
 board: dragging on the top view moves the bottom view in the opposite direction (mirrored), keeping
 the two views aligned.
 
+**Story 3.6 — Board and pad colours**
+As a user, I want the board and pad colours specified so that the workspace reads consistently and
+any change is a deliberate, recorded decision. Canonical defaults (as implemented in Epics 3/5):
+board body dark green `#23402f` with a faint light outline; each pad a dark hole `#101410` with a
+copper ring `#b87333`; placed-component pins gold dots `#f2d374` with white pin numbers on both
+sides; component body outlines light blue `rgba(170, 195, 255, 0.85)` with a faint fill. See-through
+footprints on the opposite side keep the pin colour and fade the outline and label (Story 5.2).
+Any future change to these colours must be recorded here.
+
 ### Epic 4 — Component Library
 
 **Story 4.1 — JSON component library**
@@ -131,6 +142,10 @@ description, a nested category, and a randomly generated GUID that uniquely iden
 component. Duplicate names are allowed (GUIDs are the identity); the description and category help
 the user tell similar parts apart. A single library file may contain multiple components, so that
 the component set is extensible without changing the application.
+Every pin carries a number: a positive integer, unique within the component. Numbers need not start
+at 1 or be contiguous. A component whose pin numbers violate this (missing, non-integer, negative,
+or duplicated) is rejected when the library loads, with a console warning, so bad data never
+reaches the board. Pin numbers are drawn next to each pin on both sides of the board.
 
 **Story 4.2 — Top menu bar generated from the library**
 As a user, I want a top toolbar with a dropdown menu for each component category, and the menus
@@ -179,12 +194,19 @@ can build realistic two-sided layouts.
 **Story 5.2 — Automatic mirror/package view on the opposite side**
 As a user, I want the pin layout (package footprint) automatically shown on the opposite side when
 I place a component, so that I can see how the component's pins appear through the board.
+The see-through pins (and their numbers) are drawn in the same colour as the solid pins so they
+read as coming through the board; the body outline and the component label stay faded on the
+see-through side.
 
 **Story 5.3 — Drag-and-place with snapping and rotation**
 As a user, I want a selected component to pop onto the mouse cursor so I can drag it around the
 board, snapping to the 0.1" grid/pins and rotating it with the mouse wheel, and place it with a
 click, so that placement is fast and accurate. (While a component is on the cursor the wheel
 rotates it; otherwise the wheel zooms the view — see Story 3.4.)
+A component is placed with its lowest-numbered pin on the pad under the cursor (the ghost follows
+the same rule), so clicking a pad puts that pin exactly there regardless of rotation. The snap
+target is centred on the middle of each pad: a pad captures the cursor only while the cursor is
+within half a pad pitch of its centre, in both axes.
 
 ### Epic 6 — Wiring
 
@@ -323,6 +345,9 @@ library and the top menu bar.
 ## Future Ideas (not planned for v1)
 
 - Electrical rule checking (e.g., short detection) — no plan at this time.
+- Lock the board size: a user-facing option to freeze the board's current dimensions so placement
+  no longer auto-expands it (pins placed off the edge would be rejected or clamped instead). Pairs
+  naturally with the explicit board-size settings in Story 9.4.
 - Multiple library folders / custom user libraries — v1 uses a single library folder.
 - Net labels drawn directly on the board (naming happens in the net list panel, Story 7.3).
 - Backend persistence / multi-user collaboration.

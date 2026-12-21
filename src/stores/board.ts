@@ -1,3 +1,5 @@
+import type { LibraryComponent } from '../model/component'
+
 /**
  * Board geometry defaults and types.
  *
@@ -6,14 +8,142 @@
  * for the default size: 27 pads tall by 36 pads wide on a 0.1" pitch.
  */
 
+/** Which side of the perfboard a component lives on (Story 5.1). */
+export type BoardSide = 'top' | 'bottom'
+
+/** Quarter-turns, clockwise. */
+export type Rotation = 0 | 1 | 2 | 3
+
+/**
+ * A component instance placed on a design's board. x/y are physical pad
+ * coordinates (top-side frame, Story 3.2); the bottom pane mirrors them for
+ * display. Identity is `id`; `guid` points at the library definition.
+ */
+export interface PlacedComponent {
+  id: string
+  guid: string
+  side: BoardSide
+  x: number
+  y: number
+  rotation: Rotation
+}
+
 export interface BoardState {
   height: number // pads tall
   width: number // pads wide
+  // Pad coordinates of the board's top-left pad. Grows negative when the
+  // board expands left/up, so the pad grid always covers
+  // [originX, originX + width - 1] x [originY, originY + height - 1].
+  originX: number
+  originY: number
+  components: PlacedComponent[]
 }
 
 export const DEFAULT_BOARD_HEIGHT = 27
 export const DEFAULT_BOARD_WIDTH = 36
 
 export function createDefaultBoard(): BoardState {
-  return { height: DEFAULT_BOARD_HEIGHT, width: DEFAULT_BOARD_WIDTH }
+  return {
+    height: DEFAULT_BOARD_HEIGHT,
+    width: DEFAULT_BOARD_WIDTH,
+    originX: 0,
+    originY: 0,
+    components: [],
+  }
+}
+
+/** Rotate a point about the component origin by quarter-turns. */
+export function rotatePoint(
+  x: number,
+  y: number,
+  rotation: Rotation | number,
+): { x: number; y: number } {
+  const r = (((rotation % 4) + 4) % 4) as 0 | 1 | 2 | 3
+  if (r === 0) return { x, y }
+  if (r === 1) return { x: -y, y: x }
+  if (r === 2) return { x: -x, y: -y }
+  return { x: y, y: -x }
+}
+
+/**
+ * Offset from the component origin to its lowest-numbered pin, after
+ * rotation. Placement puts this pin on the pad under the cursor
+ * (Story 5.3 tweak), so the ghost/placed origin is cursor minus this.
+ */
+export function lowestPinOffset(
+  comp: LibraryComponent,
+  rotation: Rotation,
+): { x: number; y: number } {
+  if (comp.pins.length === 0) return { x: 0, y: 0 }
+  let best = comp.pins[0]
+  for (const p of comp.pins) if (p.number < best.number) best = p
+  return rotatePoint(best.x, best.y, rotation)
+}
+
+export interface PlacedGeometry {
+  pins: Array<{ name: string; number: number; x: number; y: number }>
+  outline: Array<{ x: number; y: number }>
+}
+
+/** Library artwork rotated about the origin and translated to its pad. */
+export function placedGeometry(
+  comp: LibraryComponent,
+  placed: Pick<PlacedComponent, 'x' | 'y' | 'rotation'>,
+): PlacedGeometry {
+  const pins = comp.pins.map((p) => {
+    const r = rotatePoint(p.x, p.y, placed.rotation)
+    return { name: p.name, number: p.number, x: r.x + placed.x, y: r.y + placed.y }
+  })
+  const outline = comp.outline.map((p) => {
+    const r = rotatePoint(p.x, p.y, placed.rotation)
+    return { x: r.x + placed.x, y: r.y + placed.y }
+  })
+  return { pins, outline }
+}
+
+/**
+ * Story 3.3: keep every pin on a pad, growing the board in any direction.
+ * Only pin positions count — the body outline is allowed to hang over the
+ * board edge. The part itself is never shifted (Story 5.3: no placement
+ * jump); mutates `board` only.
+ */
+export function fitPlacement(
+  board: BoardState,
+  placed: PlacedComponent,
+  comp: LibraryComponent,
+): void {
+  if (comp.pins.length === 0) return
+  const geo = placedGeometry(comp, placed)
+  const xs = geo.pins.map((p) => p.x)
+  const ys = geo.pins.map((p) => p.y)
+  const minX = Math.min(...xs)
+  const minY = Math.min(...ys)
+  const maxX = Math.max(...xs)
+  const maxY = Math.max(...ys)
+  // Grow left/up: extend the origin outward, keeping existing pads in place.
+  if (minX < board.originX) {
+    board.width += board.originX - minX
+    board.originX = minX
+  }
+  if (minY < board.originY) {
+    board.height += board.originY - minY
+    board.originY = minY
+  }
+  // Grow right/down: extend width/height from the (possibly moved) origin.
+  const maxRight = board.originX + board.width - 1
+  const maxBottom = board.originY + board.height - 1
+  if (maxX > maxRight) board.width = maxX + 1 - board.originX
+  if (maxY > maxBottom) board.height = maxY + 1 - board.originY
+}
+
+/** Validate one placed component from a file/storage; null when malformed. */
+export function normalizePlaced(raw: unknown): PlacedComponent | null {
+  if (!raw || typeof raw !== 'object') return null
+  const c = raw as Record<string, unknown>
+  if (typeof c.id !== 'string' || typeof c.guid !== 'string') return null
+  if (typeof c.x !== 'number' || typeof c.y !== 'number') return null
+  const side: BoardSide = c.side === 'bottom' ? 'bottom' : 'top'
+  const rot = Number(c.rotation)
+  const rotation = (rot === 1 || rot === 2 || rot === 3 ? rot : 0) as Rotation
+  return { id: c.id, guid: c.guid, side, x: c.x, y: c.y, rotation }
 }

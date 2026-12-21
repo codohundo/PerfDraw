@@ -89,7 +89,6 @@ export const useWorkspaceStore = defineStore('workspace', {
     /**
      * Replace the workspace with the designs from a layout file.
      * Throws if the text is not a valid PerfDraw layout file.
-     * (components/wires in the file are ignored until Epics 5-6 exist.)
      */
     loadLayout(text: string): void {
       const file = parseLayoutFile(text)
