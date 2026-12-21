@@ -1,0 +1,328 @@
+# PerfDraw — Design Document
+
+## Guiding Rules
+
+These rules take precedence over everything else in this document — if a story or note conflicts
+with a rule, the rule wins.
+
+1. **Keep design and code simple and modular.** Prefer small, self-contained pieces with clear
+   responsibilities over clever or tightly coupled ones.
+2. **Use as few libraries as practical**, and avoid any library that chains in a large tree of
+   other dependencies. Fewer dependencies means less to audit, update, and break.
+3. **There will only be manual testing.** No automated test suites; features are verified by using
+   the app. This is another reason to keep the design simple.
+
+## Tech Stack
+
+- **Language:** TypeScript throughout.
+- **UI framework:** Vue (as described above).
+- **State management:** Pinia — official Vue state management, small and dependency-light, so it
+  fits Guiding Rule 2; keeps the document model, library, and selection state clean and modular.
+- **Dependencies:** kept to a practical minimum per Guiding Rule 2 — no heavyweight UI kits,
+  utility frameworks, or component libraries unless a feature genuinely requires one.
+- **Persistence:** browser localStorage plus JSON file download/upload (see Technical Notes).
+- **Tooling:** Vite (with the Vue + TypeScript plugin) as the build tool and dev server. The dev
+  server auto-reloads on changes (fast feedback for manual testing); the production build is plain
+  static files with relative base paths, so it can be opened or served from anywhere with no
+  server-side processing.
+
+## High-Level Description
+
+PerfDraw is a web-based single-page application (SPA) for laying out perfboards
+(universal/perforated circuit boards). It is written in Vue and provides a simple tab-based MDI
+(Multiple Document Interface) workspace where each tab is a perfboard design. It runs in the
+browser with no backend required for the first version.
+
+The core view shows both sides of the perfboard simultaneously — the top side on the left and the
+bottom side on the right — so the designer can see and work on both sides at once. Components can
+be placed on either side; because perfboard pins pass through the board, placing a component on one
+side automatically shows its mirrored pin pattern (package footprint) on the other side.
+
+Designs are built from a component library: components are stored in JSON library files (a file
+may hold several components), each component with sections defining how to draw it (border,
+label, pin layout), metadata such as a name, description, and nested category, and a randomly
+generated GUID that uniquely identifies it (names may repeat; the GUID is the identity). Library
+files can be exported as a JSON download and imported back with merge rules based on the GUID;
+deleted components are tombstoned in the export and hidden from toolbars wherever the library is
+imported. A top toolbar shows one dropdown menu per component
+category — the menus and submenus are generated dynamically from the library contents, so they
+always match the available components. A built-in component editor lets the user create new
+components or edit existing ones on a 0.1" grid (pin and outline tools plus a properties form);
+saved changes update the in-memory library, which can be exported as a JSON download. Wires connect pins and perf
+points on either side (but a wire may only be drawn on one side at a time), routed either
+point-to-point or in Manhattan style, with selectable color and size. All spacing uses the
+standard 0.1" perfboard grid for the first version.
+
+The board defaults to 27 pads tall by 36 pads wide and automatically expands when a component is
+placed partially or completely off the edge. The view can be zoomed in and out with the mouse
+wheel. A toolbar on the left edge holds the tools at the top (select, wire, settings) with the
+active tool's settings below. Items can be selected and highlighted with the mouse (hover,
+shift-hover for whole nets, click to pin a highlight, Ctrl+click to add to the selection), and
+Delete removes everything selected. Undo/redo covers any change made in the current session;
+making an edit clears the redo buffer.
+
+The application tracks nets (groups of points connected by wires), lists them in a side panel
+where they can be named, and exports the net list as a plain text list of nets. Layouts are saved
+and loaded as JSON documents, and both layouts and the library are auto-persisted in the
+browser's localStorage.
+
+---
+
+## Stories
+
+### Epic 1 — Application Shell & Layout
+
+**Story 1.1 — Tab-based MDI workspace**
+As a user, I want the application to open with a tab-based MDI layout so that I can have multiple
+perfboard designs open at once and switch between them with tabs.
+
+**Story 1.2 — Vue web SPA**
+As a developer/user, I want the application built as a Vue single-page app so that it runs in
+the browser and can be served statically without a backend or installation.
+
+### Epic 2 — Document Model & Persistence
+
+**Story 2.1 — Save and load layouts as JSON**
+As a user, I want to save my layout as a JSON document (download from the browser) and open it
+again by loading a JSON file, so that my work persists between sessions and can be shared or
+versioned.
+
+**Story 2.3 — Auto-persist with localStorage**
+As a user, I want the application to persist the current layout(s) and the in-memory library in
+the browser's localStorage, so that I don't lose work if I close the tab or refresh, without
+needing a backend.
+
+**Story 2.2 — Undo / redo**
+As a user, I want to undo and redo any changes made in the current session, so that I can recover
+from mistakes. The undo/redo history covers all editing actions; making any new edit after an
+undo clears the redo buffer. History is session-only (not persisted with the layout).
+
+### Epic 3 — Board Display
+
+**Story 3.1 — Dual-side board view**
+As a user, I want both sides of the perfboard displayed at the same time — top side on the left,
+bottom side on the right — so that I can see and work on both sides simultaneously.
+
+**Story 3.2 — 0.1" perfboard grid**
+As a user, I want the board rendered with 0.1" hole spacing so that placements and wires align to
+the physical perfboard grid.
+
+**Story 3.3 — Default board size with auto-expansion**
+As a user, I want the board to default to 27 pads tall by 36 pads wide and to automatically
+expand when a component is placed partially or completely off the edge, so that I can grow the
+board as my design grows without having to resize it manually.
+
+**Story 3.4 — Mouse-wheel zoom**
+As a user, I want to zoom the view in and out with the mouse wheel, so that I can work on fine
+detail or see the whole board.
+
+**Story 3.5 — Synchronized panning (right-drag)**
+As a user, I want to pan by holding the right mouse button and dragging, so that I can move around
+the board. Both board views pan together such that I am always looking at the same part of the
+board: dragging on the top view moves the bottom view in the opposite direction (mirrored), keeping
+the two views aligned.
+
+### Epic 4 — Component Library
+
+**Story 4.1 — JSON component library**
+As a user, I want a single library folder in which every JSON file is pulled in, each file
+specifying components with how to draw them (border, label, pin layout) along with a name, a
+description, a nested category, and a randomly generated GUID that uniquely identifies the
+component. Duplicate names are allowed (GUIDs are the identity); the description and category help
+the user tell similar parts apart. A single library file may contain multiple components, so that
+the component set is extensible without changing the application.
+
+**Story 4.2 — Top menu bar generated from the library**
+As a user, I want a top toolbar with a dropdown menu for each component category, and the menus
+and submenus generated dynamically from the set of components in the library, so that the menus
+always reflect what is actually available and new categories appear without any code changes.
+Picking a component from a menu starts placement of that component. When I hover over a component
+in the menu, a tooltip shows its description and category, so similarly named parts can be told
+apart before picking.
+
+**Story 4.3 — Export library**
+As a user, I want to export the component library as a JSON download, so that I can back it up,
+share it, or move it between machines. Deleted components (see Story 4.5) are included in the
+export marked as deleted.
+
+**Story 4.4 — Import library (merge)**
+As a user, I want to import a library JSON file and merge it into the current library with the
+following rules, so that imports are safe and predictable:
+- identical parts (same GUID, same definition) are skipped;
+- parts with the same GUID but a different definition are overwritten by the imported file;
+- new parts (unknown GUIDs) are added;
+- deleted vs. active status is resolved latest-wins: a part marked deleted in the imported file
+  is marked deleted locally (hidden from the toolbar), and a later import containing the same
+  GUID as active brings it back — so the most recently imported state always wins, and deletions
+  and resurrections propagate between library copies.
+
+**Story 4.5 — Delete a component from the library**
+As a user, I want to delete a component from the library, so that I can clean up parts I no
+longer want. Deletion removes it from the top menu bar but keeps a "deleted" marker (tombstone)
+in the library model; the exported file records the component as deleted so the deletion survives
+export/import cycles and hides the part on other machines' toolbars. Tombstoned components are
+never purged — tombstones are simply left in place (the core library may be refreshed with
+release updates from time to time).
+
+**Story 4.6 — Deleted components in existing layouts**
+As a user, I want that when a layout uses a component that has been deleted from the library, the
+placed instances are labeled as deleted and I can keep working with them (select, move, wire), but
+I cannot place new instances of that component, so that old designs stay usable while the library
+moves on.
+
+### Epic 5 — Component Placement
+
+**Story 5.1 — Place components on either side**
+As a user, I want to place a component on either the top or bottom side of the board, so that I
+can build realistic two-sided layouts.
+
+**Story 5.2 — Automatic mirror/package view on the opposite side**
+As a user, I want the pin layout (package footprint) automatically shown on the opposite side when
+I place a component, so that I can see how the component's pins appear through the board.
+
+**Story 5.3 — Drag-and-place with snapping and rotation**
+As a user, I want a selected component to pop onto the mouse cursor so I can drag it around the
+board, snapping to the 0.1" grid/pins and rotating it with the mouse wheel, and place it with a
+click, so that placement is fast and accurate. (While a component is on the cursor the wheel
+rotates it; otherwise the wheel zooms the view — see Story 3.4.)
+
+### Epic 6 — Wiring
+
+**Story 6.1 — Wire between perf points and pins**
+As a user, I want to create wires by clicking from one perf point or pin to another, so that I can
+make electrical connections between components.
+
+**Story 6.2 — Point-to-point and Manhattan routing**
+As a user, I want to choose between point-to-point (straight) and Manhattan (orthogonal) routing
+for wires, so that I can draw wires that suit the layout style.
+
+**Story 6.3 — Wire color and size**
+As a user, I want to pick the wire color from a palette of 12–16 high-contrast colors (the
+rainbow hues plus black and white) and the wire size (tiny, small, medium, large), so that I can
+visually distinguish different signals (power, ground, etc.) at a glance.
+
+Suggested 16-color palette: black, white, red, orange, yellow, lime, green, teal, cyan, blue,
+navy, purple, magenta, pink, brown, gray.
+
+**Story 6.4 — One side per wire**
+As a user, I want each wire confined to a single side of the board, so that the drawing reflects
+that real wires run on one side only.
+
+### Epic 7 — Nets
+
+**Story 7.1 — Net tracking**
+As a user, I want the application to automatically track nets (sets of points connected by wires),
+so that I can see what is electrically connected.
+
+**Story 7.2 — Net naming and export**
+As a user, I want to name nets and export the net list as a plain text list of nets (one net per
+line, with its connected points), so that I can document the design and hand it off.
+
+**Story 7.3 — Net list panel**
+As a user, I want a side panel listing all nets, where each net's name is shown and can be
+edited, so that I can review and name the connections without hunting around the board.
+
+---
+
+### Epic 8 — Selection, Highlighting & Deletion
+
+**Story 8.1 — Hover highlighting with complementary color**
+As a user, I want that when I hover over a wire or component it temporarily changes color to the
+complementary color from its palette (per color-theory opposites) and grows slightly larger, with
+the nearest termination points (pins, pads, or both) also highlighted, so that I can instantly see
+what is under my cursor and where it connects. The highlight reverts when I move the mouse away.
+
+**Story 8.2 — Shift-hover highlights the whole net**
+As a user, I want that holding Shift while hovering over a wire highlights the entire net and all
+pads and pins belonging to that net, so that I can trace connections across the board.
+
+**Story 8.3 — Click to select and pin a highlight**
+As a user, I want clicking a wire, net, or component to keep it highlighted even after I move the
+mouse away, and clicking something else to return the previous item to normal and highlight the
+new one, so that I can keep track of what I am working on.
+
+**Story 8.4 — Multi-select with Ctrl**
+As a user, I want holding Ctrl while clicking to add more wires, nets, or components to the
+selection, so that I can work with several items at once.
+
+**Story 8.5 — Delete the selection**
+As a user, I want pressing Delete to remove all currently selected wires, nets, and components, so
+that I can clean up the board quickly. (This action is undoable — see Story 2.2.)
+
+**Story 8.6 — Deleting a component removes it from both sides**
+As a user, I want that deleting a component removes it from both sides of the board (its package
+footprint on the opposite side goes too), and any wires connected to its pins are removed as well
+— but the nets themselves are not deleted (the remaining parts of the net stay), unless the whole
+net was selected for deletion.
+
+---
+
+### Epic 9 — Toolbar
+
+**Story 9.1 — Left toolbar layout**
+As a user, I want a toolbar on the left edge of the window with the tools at the top and the
+settings for the active tool at the bottom, so that tool switching and configuration are always
+within reach.
+
+**Story 9.2 — Select tool**
+As a user, I want a select tool used for selecting and moving drawn items (it has no settings), so
+that I can manipulate the board contents directly.
+
+**Story 9.3 — Wire tool**
+As a user, I want a wire tool for adding wires between pads and pins, whose settings let me pick
+the wire color from the palette (Story 6.3) and the wire size (tiny, small, medium, large), so
+that new wires are drawn with exactly the look I want.
+
+**Story 9.4 — Settings tool**
+As a user, I want a settings tool that lets me set the current board size, so that I can adjust
+the board dimensions explicitly.
+
+---
+
+### Epic 10 — Component Editor
+
+**Story 10.1 — Editor window layout**
+As a user, I want a component editor presented as a window containing a 0.1" pitch grid canvas,
+a small set of drawing tools (pin and outline), and a frame for entering the part's other
+properties, so that I can design new components without leaving the application.
+
+**Story 10.2 — Pin tool**
+As a user, I want a pin tool that lets me place pins on the 0.1" grid in the editor and name each
+pin, so that the component's electrical connections are defined precisely and readably.
+
+**Story 10.3 — Outline tool**
+As a user, I want an outline tool that lets me draw the component's border/outline on the grid, so
+that the component's body and extent are shown when it is placed on the board.
+
+**Story 10.4 — Part properties**
+As a user, I want a properties frame for entering the part's name, category (including nested
+categories), label, and any other relevant part properties, so that the component is complete and
+lands in the right place in the top menu bar.
+
+**Story 10.5 — Save to library**
+As a user, I want saving a component to update the in-memory library model immediately (with a
+randomly generated GUID assigned to new components) and to offer exporting the library as a JSON
+download, so that new components are instantly usable in layouts and the library can be persisted
+on demand.
+
+**Story 10.6 — Edit existing components**
+As a user, I want to open an existing library component in the editor and modify it (keeping its
+GUID), so that I can fix or improve components over time; saved changes update the in-memory
+library and the top menu bar.
+
+---
+
+## Technical Notes
+
+- **Hosting:** development may use a dev server, but the app must be testable from plain static
+  files — no server-side processing and no absolute-path assumptions (use relative paths for the
+  library folder and assets).
+- **Storage:** localStorage for persistence (layouts + library); JSON file download/upload for
+  sharing and backup.
+
+## Future Ideas (not planned for v1)
+
+- Electrical rule checking (e.g., short detection) — no plan at this time.
+- Multiple library folders / custom user libraries — v1 uses a single library folder.
+- Net labels drawn directly on the board (naming happens in the net list panel, Story 7.3).
+- Backend persistence / multi-user collaboration.
