@@ -1,5 +1,8 @@
 import { defineStore } from 'pinia'
 import { createDefaultBoard, type BoardState } from './board'
+import { parseLayoutFile, serializeDesigns, type LayoutFile } from '../model/layout'
+
+const STORAGE_KEY = 'perfdraw:workspace'
 
 /**
  * One open design (tab) in the MDI workspace — Story 1.1.
@@ -11,17 +14,16 @@ export interface Design {
   board: BoardState
 }
 
-let nextId = 1
-
 /**
  * The MDI workspace: a set of open designs plus which one is active.
- * Only the tab/workspace mechanics live here for now (Epic 1); the board
+ * Tab mechanics (Epic 1) plus save/load/persistence (Epic 2). Board
  * rendering and editing arrive in later epics.
  */
 export const useWorkspaceStore = defineStore('workspace', {
   state: () => ({
     designs: [] as Design[],
     activeId: null as number | null,
+    nextId: 1,
   }),
 
   getters: {
@@ -33,7 +35,7 @@ export const useWorkspaceStore = defineStore('workspace', {
   actions: {
     /** Open a new design tab and make it active. */
     addDesign(): Design {
-      const id = nextId++
+      const id = this.nextId++
       const design: Design = {
         id,
         title: `Design ${id}`,
@@ -64,6 +66,60 @@ export const useWorkspaceStore = defineStore('workspace', {
     setActive(id: number): void {
       if (this.designs.some((d) => d.id === id)) {
         this.activeId = id
+      }
+    },
+
+    /** The whole workspace as a layout file object (Story 2.1). */
+    layoutFile(): LayoutFile {
+      return serializeDesigns(this.designs)
+    },
+
+    /** Download the workspace as a JSON layout file. */
+    saveToFile(): void {
+      const json = JSON.stringify(this.layoutFile(), null, 2)
+      const blob = new Blob([json], { type: 'application/json' })
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = 'perfdraw-layout.json'
+      link.click()
+      URL.revokeObjectURL(url)
+    },
+
+    /**
+     * Replace the workspace with the designs from a layout file.
+     * Throws if the text is not a valid PerfDraw layout file.
+     * (components/wires in the file are ignored until Epics 5-6 exist.)
+     */
+    loadLayout(text: string): void {
+      const file = parseLayoutFile(text)
+      this.designs = file.designs.map((d, i) => ({
+        id: i + 1,
+        title: d.title,
+        board: d.board,
+      }))
+      this.nextId = this.designs.length + 1
+      this.activeId = this.designs[0]?.id ?? null
+    },
+
+    /** Auto-persist (Story 2.3): write the workspace to localStorage. */
+    persistToLocalStorage(): void {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(this.layoutFile()))
+      } catch {
+        // Storage full or unavailable — nothing to do for now.
+      }
+    },
+
+    /** Auto-persist (Story 2.3): restore from localStorage if present. */
+    restoreFromLocalStorage(): boolean {
+      const raw = localStorage.getItem(STORAGE_KEY)
+      if (!raw) return false
+      try {
+        this.loadLayout(raw)
+        return true
+      } catch {
+        return false
       }
     },
   },
