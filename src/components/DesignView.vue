@@ -1,12 +1,16 @@
 <script setup lang="ts">
 import BoardWorkspace from './BoardWorkspace.vue'
+import WireSettingsBar from './WireSettingsBar.vue'
 import { useWorkspaceStore } from '../stores/workspace'
 
 const workspace = useWorkspaceStore()
 </script>
 
 <template>
-  <BoardWorkspace v-if="workspace.activeDesign" />
+  <template v-if="workspace.activeDesign">
+    <WireSettingsBar />
+    <BoardWorkspace />
+  </template>
 
   <div v-else class="design-view empty">
     <p>No designs open.</p>

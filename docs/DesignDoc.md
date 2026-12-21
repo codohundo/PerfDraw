@@ -200,9 +200,9 @@ see-through side.
 
 **Story 5.3 — Drag-and-place with snapping and rotation**
 As a user, I want a selected component to pop onto the mouse cursor so I can drag it around the
-board, snapping to the 0.1" grid/pins and rotating it with the mouse wheel, and place it with a
-click, so that placement is fast and accurate. (While a component is on the cursor the wheel
-rotates it; otherwise the wheel zooms the view — see Story 3.4.)
+board, snapping to the 0.1" grid/pins and rotating it with Shift + the mouse wheel, and place it
+with a click, so that placement is fast and accurate. The wheel without Shift always zooms the
+view (Story 3.4), even while a component is on the cursor.
 A component is placed with its lowest-numbered pin on the pad under the cursor (the ghost follows
 the same rule), so clicking a pad puts that pin exactly there regardless of rotation. The snap
 target is centred on the middle of each pad: a pad captures the cursor only while the cursor is
@@ -216,13 +216,21 @@ another component is picked or Escape is pressed — Escape returns to wire-draw
 As a user, I want to create wires by clicking from one perf point or pin to another, so that I can
 make electrical connections between components. A left click starts a wire at the pad under the
 cursor (pins sit on pad coordinates, so clicking a pin wires its pad); a dashed rubber band follows
-the cursor snapped to pad centres, and a second click completes the wire. Clicking the start point
-again or pressing Escape cancels. Wires use the default colour/size until the wire tool's pickers
-arrive (Story 9.3; the 16-colour palette and the four sizes are already defined in the model).
+the cursor snapped to pad centres, and a second click commits the segment. Placement chains: each
+committed segment immediately starts the next wire from that point, so a run of clicks draws a
+connected polyline. Clicking the segment's own start point cancels that segment; Escape cancels
+the current (uncommitted) segment only — segments already drawn stay. New wires use the colour,
+size, and routing picked in the wire settings bar (Stories 6.2/6.3).
 
 **Story 6.2 — Point-to-point and Manhattan routing**
 As a user, I want to choose between point-to-point (straight) and Manhattan (orthogonal) routing
-for wires, so that I can draw wires that suit the layout style.
+for wires, so that I can draw wires that suit the layout style. Routing is a per-wire property
+chosen in the wire settings bar above the board; Manhattan wires are drawn as edges only (stroke,
+no fill), and the rubber-band preview shows the routing the new wire will take. While drawing a
+Manhattan wire, Shift + mouse wheel toggles which leg comes first — horizontal-then-vertical
+(the default) or vertical-then-horizontal — and each drawn wire stores the bend it was drawn with.
+Wires saved before routing existed load as straight; wires saved before the bend existed load as
+horizontal-first.
 
 **Story 6.3 — Wire color and size**
 As a user, I want to pick the wire color from a palette of 12–16 high-contrast colors (the
@@ -231,6 +239,9 @@ visually distinguish different signals (power, ground, etc.) at a glance.
 
 Suggested 16-color palette: black, white, red, orange, yellow, lime, green, teal, cyan, blue,
 navy, purple, magenta, pink, brown, gray.
+The palette and the four sizes are pickable in the wire settings bar; the picks are tool
+preferences (persisted across sessions and designs) applied to newly drawn wires. Per-wire
+overrides arrive with selection in Epic 8.
 
 **Story 6.4 — One side per wire**
 As a user, I want each wire confined to a single side of the board, so that the drawing reflects

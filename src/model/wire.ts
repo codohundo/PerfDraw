@@ -3,9 +3,14 @@ import type { BoardSide } from '../stores/board'
 /**
  * Wires (Epic 6). A wire connects two perf points (pads, or pins — a pin
  * always sits on a pad coordinate) on ONE side of the board (Story 6.4).
- * Colour and size are per-wire (Story 6.3); the pickers arrive with the
- * wire tool (Epic 9), so for now every new wire uses the defaults below.
+ * Colour, size, and routing are per-wire (Stories 6.2/6.3); new wires pick
+ * up the tool defaults from the wire settings bar (ui store).
  */
+
+/** Story 6.2: routing styles. Manhattan is an L-shape (horizontal first). */
+export type WireRouting = 'straight' | 'manhattan'
+
+export const DEFAULT_WIRE_ROUTING: WireRouting = 'straight'
 
 /** Story 6.3: wire sizes. Widths in board units (1 unit = one 0.1" pitch). */
 export type WireSize = 'tiny' | 'small' | 'medium' | 'large'
@@ -52,6 +57,55 @@ export interface Wire {
   /** Palette key from WIRE_PALETTE. */
   color: string
   size: WireSize
+  routing: WireRouting
+  /** Manhattan bend order; defaults to 'hv' when absent. */
+  bend?: ManhattanBend
+}
+
+export interface WirePoint {
+  x: number
+  y: number
+}
+
+/**
+ * Which leg of a Manhattan (L-shaped) wire comes first: horizontal-then-
+ * vertical ('hv', the default) or vertical-then-horizontal ('vh'). The user
+ * toggles it while drawing with Shift+wheel, so it is stored per wire.
+ */
+export type ManhattanBend = 'hv' | 'vh'
+
+export const DEFAULT_WIRE_BEND: ManhattanBend = 'hv'
+
+/**
+ * The wire's path points in physical coordinates. Manhattan wires run an
+ * L-shape (Story 6.2) in the wire's chosen bend order; a wire whose
+ * endpoints already share a row or column is straight either way.
+ */
+export function wirePath(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  routing: WireRouting,
+  bend: ManhattanBend = DEFAULT_WIRE_BEND,
+): WirePoint[] {
+  if (routing !== 'manhattan' || x1 === x2 || y1 === y2) {
+    return [
+      { x: x1, y: y1 },
+      { x: x2, y: y2 },
+    ]
+  }
+  return bend === 'vh'
+    ? [
+        { x: x1, y: y1 },
+        { x: x1, y: y2 },
+        { x: x2, y: y2 },
+      ]
+    : [
+        { x: x1, y: y1 },
+        { x: x2, y: y1 },
+        { x: x2, y: y2 },
+      ]
 }
 
 /** Resolve a palette key to its hex (unknown keys fall back to gray). */
@@ -78,5 +132,10 @@ export function normalizeWire(raw: unknown): Wire | null {
   const side: BoardSide = w.side === 'bottom' ? 'bottom' : 'top'
   const color = typeof w.color === 'string' && w.color in WIRE_PALETTE ? w.color : DEFAULT_WIRE_COLOR
   const size = typeof w.size === 'string' && SIZES.includes(w.size) ? (w.size as WireSize) : DEFAULT_WIRE_SIZE
-  return { id: w.id, side, x1, y1, x2, y2, color, size }
+  // Files saved before routing existed default to straight.
+  const routing: WireRouting = w.routing === 'manhattan' ? 'manhattan' : DEFAULT_WIRE_ROUTING
+  // Files saved before bend existed default to horizontal-first.
+  const bend: ManhattanBend | undefined =
+    w.bend === 'vh' ? 'vh' : w.bend === 'hv' ? 'hv' : undefined
+  return { id: w.id, side, x1, y1, x2, y2, color, size, routing, ...(bend ? { bend } : {}) }
 }

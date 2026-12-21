@@ -6,7 +6,14 @@ import {
   type PlacedComponent,
   type Rotation,
 } from '../stores/board'
-import { wireColorHex, WIRE_SIZES, type Wire } from '../model/wire'
+import {
+  wireColorHex,
+  wirePath,
+  WIRE_SIZES,
+  type ManhattanBend,
+  type Wire,
+  type WireRouting,
+} from '../model/wire'
 import { useLibraryStore } from '../stores/library'
 
 /**
@@ -34,7 +41,14 @@ const props = defineProps<{
   ghost: { x: number; y: number } | null
   ghostRotation: Rotation
   wires: Wire[]
-  wirePreview: { x1: number; y1: number; x2: number; y2: number } | null
+  wirePreview: {
+    x1: number
+    y1: number
+    x2: number
+    y2: number
+    routing: WireRouting
+    bend: ManhattanBend
+  } | null
 }>()
 
 const library = useLibraryStore()
@@ -109,22 +123,30 @@ const ghostDrawn = computed(() => {
 
 interface DrawnWire {
   id: string
-  x1: number
-  y1: number
-  x2: number
-  y2: number
+  points: string
   stroke: string
   width: number
   seeThrough: boolean
 }
 
+/** Physical path points → this pane's display coordinates. */
+function pathPoints(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  routing: WireRouting,
+  bend: ManhattanBend | undefined,
+): string {
+  return wirePath(x1, y1, x2, y2, routing, bend)
+    .map((p) => `${screenX(p.x)},${p.y}`)
+    .join(' ')
+}
+
 const drawnWires = computed<DrawnWire[]>(() =>
   props.wires.map((w) => ({
     id: w.id,
-    x1: screenX(w.x1),
-    y1: w.y1,
-    x2: screenX(w.x2),
-    y2: w.y2,
+    points: pathPoints(w.x1, w.y1, w.x2, w.y2, w.routing, w.bend),
     stroke: wireColorHex(w.color),
     width: WIRE_SIZES[w.size],
     seeThrough: w.side !== mySide,
@@ -135,10 +157,7 @@ const previewDrawn = computed(() => {
   const p = props.wirePreview
   if (!p) return null
   return {
-    x1: screenX(p.x1),
-    y1: p.y1,
-    x2: screenX(p.x2),
-    y2: p.y2,
+    points: pathPoints(p.x1, p.y1, p.x2, p.y2, p.routing, p.bend),
     anchorX: screenX(p.x1),
     anchorY: p.y1,
   }
@@ -161,13 +180,10 @@ const previewDrawn = computed(() => {
       <circle v-for="pad in pads" :key="`${pad.x}-${pad.y}`" :cx="pad.x" :cy="pad.y" r="0.3" class="pad" />
 
       <!-- wires: solid on their own side, faded see-through on the other -->
-      <line
+      <polyline
         v-for="w in drawnWires"
         :key="w.id"
-        :x1="w.x1"
-        :y1="w.y1"
-        :x2="w.x2"
-        :y2="w.y2"
+        :points="w.points"
         :stroke="w.stroke"
         :stroke-width="w.width"
         class="wire"
@@ -176,12 +192,7 @@ const previewDrawn = computed(() => {
 
       <!-- rubber-band preview while drawing a wire -->
       <g v-if="previewDrawn" class="wire-preview">
-        <line
-          :x1="previewDrawn.x1"
-          :y1="previewDrawn.y1"
-          :x2="previewDrawn.x2"
-          :y2="previewDrawn.y2"
-        />
+        <polyline :points="previewDrawn.points" />
         <circle :cx="previewDrawn.anchorX" :cy="previewDrawn.anchorY" r="0.34" class="anchor" />
       </g>
 
@@ -259,20 +270,26 @@ const previewDrawn = computed(() => {
 }
 
 /* Wires (Epic 6): stroke colour/width come from the wire itself; the
-   see-through side fades, mirroring the component see-through rule. */
+   see-through side fades, mirroring the component see-through rule.
+   Wires are edges only — fill must be none, otherwise L-shaped Manhattan
+   polylines would render with a filled triangle. */
 .wire {
+  fill: none;
   stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .wire.see {
   opacity: 0.35;
 }
 
-.wire-preview line {
+.wire-preview polyline {
+  fill: none;
   stroke: rgba(255, 255, 255, 0.75);
   stroke-width: 0.1;
   stroke-dasharray: 0.45 0.3;
   stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .wire-preview .anchor {

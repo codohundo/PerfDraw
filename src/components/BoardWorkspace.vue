@@ -10,7 +10,8 @@ import {
   type Rotation,
 } from '../stores/board'
 import { useWorkspaceStore } from '../stores/workspace'
-import { DEFAULT_WIRE_COLOR, DEFAULT_WIRE_SIZE } from '../model/wire'
+import { useUiStore } from '../stores/ui'
+import { DEFAULT_WIRE_BEND, type ManhattanBend } from '../model/wire'
 
 /**
  * Dual-side board view (Story 3.1): top side left, bottom side right.
@@ -28,6 +29,7 @@ interface View {
 
 const workspace = useWorkspaceStore()
 const library = useLibraryStore()
+const ui = useUiStore()
 const board = computed(() => workspace.activeDesign?.board ?? createDefaultBoard())
 const wires = computed(() => workspace.activeDesign?.wires ?? [])
 
@@ -122,7 +124,8 @@ const ghost = reactive<{ top: GhostSpot | null; bottom: GhostSpot | null }>({
   bottom: null,
 })
 
-// Quarter-turns applied by the wheel while a component is on the cursor.
+// Quarter-turns applied by Shift+wheel while a component is on the cursor
+// (plain wheel always zooms).
 const ghostRot = ref<Rotation>(0)
 watch(
   () => library.pendingGuid,
@@ -211,21 +214,38 @@ interface WireDraft {
   y: number
 }
 
-// The wire's side is fixed when it starts (Story 6.4); the second click may
+// The wire's side is fixed when it starts (Story 6.4); later clicks may
 // land on either pane since both show the same physical board.
 const wireFrom = ref<WireDraft | null>(null)
 const wireCursor = ref<GhostSpot | null>(null)
+
+// Which leg of a Manhattan wire comes first; toggled with Shift+wheel while
+// drawing (Story 6.2). Each drawn segment stores the bend it was drawn with.
+const manhattanBend = ref<ManhattanBend>(DEFAULT_WIRE_BEND)
 
 const wirePreview = computed(() => {
   const from = wireFrom.value
   const to = wireCursor.value
   if (!from || !to) return null
-  return { x1: from.x, y1: from.y, x2: to.x, y2: to.y }
+  // The preview shows the routing style the new wire will use (Story 6.2).
+  return {
+    x1: from.x,
+    y1: from.y,
+    x2: to.x,
+    y2: to.y,
+    routing: ui.wireRouting,
+    bend: manhattanBend.value,
+  }
 })
 
+/**
+ * End the current wire chain. Segments already clicked are committed wires
+ * and stay drawn; only the rubber-band segment in progress is dropped.
+ */
 function cancelWire(): void {
   wireFrom.value = null
   wireCursor.value = null
+  manhattanBend.value = DEFAULT_WIRE_BEND
 }
 
 // Picking a component to place cancels any half-drawn wire so the next
@@ -246,9 +266,12 @@ function wireClick(side: 'top' | 'bottom', event: MouseEvent): void {
     return
   }
   if (spot.x === from.x && spot.y === from.y) {
-    cancelWire() // clicking the start point again cancels
+    cancelWire() // clicking the segment's start point cancels the segment
     return
   }
+  // Commit the segment, then chain: the next wire starts right here, so a
+  // run of clicks draws a connected polyline. Escape ends the chain and the
+  // already-drawn segments stay.
   workspace.activeDesign?.wires.push({
     id: crypto.randomUUID(),
     side: from.side,
@@ -256,10 +279,14 @@ function wireClick(side: 'top' | 'bottom', event: MouseEvent): void {
     y1: from.y,
     x2: spot.x,
     y2: spot.y,
-    color: DEFAULT_WIRE_COLOR,
-    size: DEFAULT_WIRE_SIZE,
+    // Stories 6.2/6.3: new wires pick up the wire tool defaults.
+    color: ui.wireColor,
+    size: ui.wireSize,
+    routing: ui.wireRouting,
+    ...(manhattanBend.value === 'vh' ? { bend: 'vh' as const } : {}),
   })
-  cancelWire()
+  wireFrom.value = { side: from.side, x: spot.x, y: spot.y }
+  wireCursor.value = spot
 }
 
 // --- Story 3.4: wheel zoom, anchored at the cursor ---
@@ -267,10 +294,16 @@ function onWheel(side: 'top' | 'bottom', event: WheelEvent): void {
   const el = side === 'top' ? topPaneEl.value : bottomPaneEl.value
   if (!el) return
 
-  // Story 5.3: while a component is on the cursor the wheel rotates it
-  // instead of zooming.
-  if (library.pendingComponent) {
+  // Story 5.3: Shift+wheel rotates the ghost component. Plain wheel is
+  // always zoom, even while a component is on the cursor.
+  if (library.pendingComponent && event.shiftKey) {
     ghostRot.value = (((ghostRot.value + (event.deltaY < 0 ? 1 : 3)) % 4) as Rotation)
+    return
+  }
+  // Story 6.2: while drawing, Shift+wheel flips which leg of the Manhattan
+  // wire comes first (horizontal-first vs vertical-first).
+  if (wireFrom.value && event.shiftKey) {
+    manhattanBend.value = manhattanBend.value === 'hv' ? 'vh' : 'hv'
     return
   }
   const rect = el.getBoundingClientRect()
