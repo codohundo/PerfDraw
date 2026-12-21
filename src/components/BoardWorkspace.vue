@@ -12,6 +12,7 @@ import {
 import { useWorkspaceStore } from '../stores/workspace'
 import { useUiStore } from '../stores/ui'
 import { DEFAULT_WIRE_BEND, type ManhattanBend } from '../model/wire'
+import type { Net } from '../model/nets'
 
 /**
  * Dual-side board view (Story 3.1): top side left, bottom side right.
@@ -33,6 +34,10 @@ const ui = useUiStore()
 const board = computed(() => workspace.activeDesign?.board ?? createDefaultBoard())
 const wires = computed(() => workspace.activeDesign?.wires ?? [])
 
+// Story 7.1: the hovered net, shared by both panes so the highlight shows
+// on the top AND the bottom side at once.
+const hoverNet = ref<Net | null>(null)
+
 // View state per design so switching tabs keeps each design's framing.
 const views = reactive<Record<number, View>>({})
 
@@ -51,6 +56,13 @@ function ensureView(): View {
 
 const view = computed<View>(ensureView)
 watch(() => workspace.activeId, ensureView)
+// Nets belong to a design; drop any highlight when switching tabs.
+watch(
+  () => workspace.activeId,
+  () => {
+    hoverNet.value = null
+  },
+)
 
 // Pane pixel sizes, measured for px<->board-unit conversion.
 const topPaneEl = ref<HTMLDivElement | null>(null)
@@ -466,6 +478,8 @@ onBeforeUnmount(() => {
         :ghost-rotation="ghostRot"
         :wires="wires"
         :wire-preview="wirePreview"
+        :highlight="hoverNet"
+        @hover="hoverNet = $event"
       />
     </div>
     <div
@@ -490,6 +504,8 @@ onBeforeUnmount(() => {
         :ghost-rotation="ghostRot"
         :wires="wires"
         :wire-preview="wirePreview"
+        :highlight="hoverNet"
+        @hover="hoverNet = $event"
       />
     </div>
   </div>

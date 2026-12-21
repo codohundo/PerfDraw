@@ -283,6 +283,14 @@ junction; it must never join nets. A connection pin (Story 6.5) IS a real solder
 carrying one is a junction node: wires on the top and the bottom can join through it and continue
 on either side. (Manually placed single-pin parts, Story 4.1 sample, are the same kind of node.)
 
+Implemented as a hover highlight: hovering any wire, connection pin, or component pin lights up
+its whole net ON BOTH SIDES of the board (the hovered net is shared state, mirrored into both
+panes) — the net's wires get a bright underlay, its pads and pins get white rings, and a via tip
+shows a dashed ring (part of the wire's path, not soldered). Nets are computed from the
+wires and placed pins with a union-find over pad junction clusters; via ends of chained segments
+share a per-pad pass-through node, so a run of right-clicked corners stays one continuous wire
+without ever merging into the pad's soldered joint.
+
 **Story 7.2 — Net naming and export**
 As a user, I want to name nets and export the net list as a plain text list of nets (one net per
 line, with its connected points), so that I can document the design and hand it off.

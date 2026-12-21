@@ -14,6 +14,7 @@ import {
   type Wire,
   type WireRouting,
 } from '../model/wire'
+import { computeNets, type Net, type NetPin } from '../model/nets'
 import { useLibraryStore } from '../stores/library'
 
 /**
@@ -49,7 +50,14 @@ const props = defineProps<{
     routing: WireRouting
     bend: ManhattanBend
   } | null
+  /**
+   * Story 7.1: the net to highlight, owned by the workspace so BOTH panes
+   * light up together. null clears the highlight.
+   */
+  highlight: Net | null
 }>()
+
+const emit = defineEmits<{ (e: 'hover', net: Net | null): void }>()
 
 const library = useLibraryStore()
 const mySide = props.mirror ? 'bottom' : 'top'
@@ -75,7 +83,7 @@ function screenX(x: number): number {
 interface DrawnComponent {
   id: string
   seeThrough: boolean
-  pins: Array<{ x: number; y: number; number: number }>
+  pins: Array<{ x: number; y: number; number: number; pad: string }>
   outline: string
   label: string
   labelX: number
@@ -93,7 +101,12 @@ const drawn = computed<DrawnComponent[]>(() => {
     out.push({
       id: placed.id,
       seeThrough: placed.side !== mySide,
-      pins: geo.pins.map((p) => ({ x: screenX(p.x), y: p.y, number: p.number })),
+      pins: geo.pins.map((p) => ({
+        x: screenX(p.x),
+        y: p.y,
+        number: p.number,
+        pad: `${p.x},${p.y}`,
+      })),
       outline: geo.outline.map((p) => `${screenX(p.x)},${p.y}`).join(' '),
       label: comp.name,
       labelX: screenX(placed.x),
@@ -191,6 +204,59 @@ const jointPins = computed<JointPin[]>(() => {
   }
   return [...joints.values()]
 })
+
+// --- Epic 7.1: net tracking + hover highlight ---
+
+/** Physical pins of every placed component (nets are physical, both sides). */
+const physicalPins = computed<NetPin[]>(() => {
+  const out: NetPin[] = []
+  for (const placed of props.components) {
+    const comp = library.components.find((c) => c.guid === placed.guid)
+    if (!comp) continue
+    for (const p of placedGeometry(comp, placed).pins) {
+      out.push({ x: p.x, y: p.y, componentId: placed.id, pinNumber: p.number })
+    }
+  }
+  return out
+})
+
+const nets = computed(() => computeNets(props.wires, physicalPins.value))
+
+const netOfWire = computed(() => {
+  const m = new Map<string, Net>()
+  for (const n of nets.value) for (const id of n.wireIds) m.set(id, n)
+  return m
+})
+
+// Hovering a wire or a pin lights up the whole net it belongs to; the
+// workspace mirrors the highlight into the other pane.
+function hoverWire(id: string | null): void {
+  emit('hover', id ? netOfWire.value.get(id) ?? null : null)
+}
+
+function hoverPad(pad: string | null): void {
+  emit(
+    'hover',
+    pad
+      ? nets.value.find(
+            (n) =>
+              n.pins.some((p) => `${p.x},${p.y}` === pad) ||
+              n.pads.some((p) => !p.via && `${p.x},${p.y}` === pad),
+          ) ?? null
+      : null,
+  )
+}
+
+/** Screen-coordinate highlight bundle for the highlighted net. */
+const netHi = computed(() => {
+  const n = props.highlight
+  if (!n) return null
+  return {
+    wires: drawnWires.value.filter((w) => n.wireIds.includes(w.id)),
+    pads: n.pads.map((p) => ({ x: screenX(p.x), y: p.y, via: p.via })),
+    pins: n.pins.map((p) => ({ x: screenX(p.x), y: p.y })),
+  }
+})
 </script>
 
 <template>
@@ -217,6 +283,8 @@ const jointPins = computed<JointPin[]>(() => {
         :stroke-width="w.width"
         class="wire"
         :class="{ see: w.seeThrough }"
+        @mouseenter="hoverWire(w.id)"
+        @mouseleave="hoverWire(null)"
       />
 
       <!-- Story 6.5: a connected wire end puts a single pin on its pad,
@@ -229,7 +297,37 @@ const jointPins = computed<JointPin[]>(() => {
         :cy="m.y"
         r="0.26"
         class="pin"
+        @mouseenter="hoverPad(m.key)"
+        @mouseleave="hoverPad(null)"
       />
+
+      <!-- Story 7.1: hovering a wire or pin lights up its whole net -->
+      <g v-if="netHi" class="net-hi">
+        <polyline
+          v-for="w in netHi.wires"
+          :key="`hw${w.id}`"
+          :points="w.points"
+          :stroke-width="w.width + 0.2"
+          class="net-wire"
+        />
+        <circle
+          v-for="p in netHi.pads"
+          :key="`hp${p.x}-${p.y}`"
+          :cx="p.x"
+          :cy="p.y"
+          r="0.45"
+          class="net-pad"
+          :class="{ via: p.via }"
+        />
+        <circle
+          v-for="p in netHi.pins"
+          :key="`hn${p.x}-${p.y}`"
+          :cx="p.x"
+          :cy="p.y"
+          r="0.4"
+          class="net-pin"
+        />
+      </g>
 
       <!-- rubber-band preview while drawing a wire -->
       <g v-if="previewDrawn" class="wire-preview">
@@ -247,6 +345,8 @@ const jointPins = computed<JointPin[]>(() => {
           :cy="pin.y"
           r="0.26"
           class="pin"
+          @mouseenter="hoverPad(pin.pad)"
+          @mouseleave="hoverPad(null)"
         />
         <text
           v-for="(pin, i) in d.pins"
@@ -351,6 +451,31 @@ const jointPins = computed<JointPin[]>(() => {
   fill: #f2d374;
   stroke: rgba(0, 0, 0, 0.5);
   stroke-width: 0.06;
+}
+
+/* Story 7.1: net highlight overlay — never intercepts the mouse. */
+.net-hi {
+  pointer-events: none;
+}
+
+.net-wire {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.5);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.net-pad,
+.net-pin {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.9);
+  stroke-width: 0.1;
+}
+
+/* A net's via tip is part of the wire's path but not soldered: dashed. */
+.net-pad.via {
+  stroke: rgba(255, 255, 255, 0.5);
+  stroke-dasharray: 0.22 0.16;
 }
 
 /* See-through footprints: pins (and their numbers) stay full-colour so
