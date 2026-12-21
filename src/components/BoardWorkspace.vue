@@ -10,6 +10,7 @@ import {
   type Rotation,
 } from '../stores/board'
 import { useWorkspaceStore } from '../stores/workspace'
+import { DEFAULT_WIRE_COLOR, DEFAULT_WIRE_SIZE } from '../model/wire'
 
 /**
  * Dual-side board view (Story 3.1): top side left, bottom side right.
@@ -28,6 +29,7 @@ interface View {
 const workspace = useWorkspaceStore()
 const library = useLibraryStore()
 const board = computed(() => workspace.activeDesign?.board ?? createDefaultBoard())
+const wires = computed(() => workspace.activeDesign?.wires ?? [])
 
 // View state per design so switching tabs keeps each design's framing.
 const views = reactive<Record<number, View>>({})
@@ -153,9 +155,12 @@ function pointFromEvent(
 }
 
 function onPaneMove(side: 'top' | 'bottom', event: MouseEvent): void {
-  if (!library.pendingComponent) return
-  ghost[side] = pointFromEvent(side, event)
-  ghost[side === 'top' ? 'bottom' : 'top'] = null
+  if (library.pendingComponent) {
+    ghost[side] = pointFromEvent(side, event)
+    ghost[side === 'top' ? 'bottom' : 'top'] = null
+    return
+  }
+  if (wireFrom.value) wireCursor.value = pointFromEvent(side, event)
 }
 
 function onPaneLeave(side: 'top' | 'bottom'): void {
@@ -183,9 +188,10 @@ function placeAt(side: 'top' | 'bottom', event: MouseEvent): void {
   // Story 3.3: keep it on the board, growing the board if needed.
   fitPlacement(design.board, placed, comp)
   design.board.components.push(placed)
-  library.setPending(null)
-  ghost.top = null
-  ghost.bottom = null
+  // Placement is sticky: the component stays on the cursor so the user can
+  // place copies until they pick another component or press Escape (which
+  // returns to wire mode). Rotation is kept too, for repeated same-orientation
+  // placement.
 }
 
 function onEscape(event: KeyboardEvent): void {
@@ -194,6 +200,66 @@ function onEscape(event: KeyboardEvent): void {
     ghost.top = null
     ghost.bottom = null
   }
+  if (event.key === 'Escape' && wireFrom.value) cancelWire()
+}
+
+// --- Epic 6: drawing wires (Stories 6.1/6.4) ---
+
+interface WireDraft {
+  side: 'top' | 'bottom'
+  x: number
+  y: number
+}
+
+// The wire's side is fixed when it starts (Story 6.4); the second click may
+// land on either pane since both show the same physical board.
+const wireFrom = ref<WireDraft | null>(null)
+const wireCursor = ref<GhostSpot | null>(null)
+
+const wirePreview = computed(() => {
+  const from = wireFrom.value
+  const to = wireCursor.value
+  if (!from || !to) return null
+  return { x1: from.x, y1: from.y, x2: to.x, y2: to.y }
+})
+
+function cancelWire(): void {
+  wireFrom.value = null
+  wireCursor.value = null
+}
+
+// Picking a component to place cancels any half-drawn wire so the next
+// click places the part instead of finishing the wire.
+watch(
+  () => library.pendingGuid,
+  (guid) => {
+    if (guid) cancelWire()
+  },
+)
+
+function wireClick(side: 'top' | 'bottom', event: MouseEvent): void {
+  const spot = wireCursor.value ?? pointFromEvent(side, event)
+  const from = wireFrom.value
+  if (!from) {
+    wireFrom.value = { side, x: spot.x, y: spot.y }
+    wireCursor.value = spot
+    return
+  }
+  if (spot.x === from.x && spot.y === from.y) {
+    cancelWire() // clicking the start point again cancels
+    return
+  }
+  workspace.activeDesign?.wires.push({
+    id: crypto.randomUUID(),
+    side: from.side,
+    x1: from.x,
+    y1: from.y,
+    x2: spot.x,
+    y2: spot.y,
+    color: DEFAULT_WIRE_COLOR,
+    size: DEFAULT_WIRE_SIZE,
+  })
+  cancelWire()
 }
 
 // --- Story 3.4: wheel zoom, anchored at the cursor ---
@@ -250,6 +316,11 @@ function onMouseDown(side: 'top' | 'bottom', event: MouseEvent): void {
     placeAt(side, event)
     return
   }
+  if (event.button === 0) {
+    // Story 6.1: plain left clicks draw wires between perf points/pins.
+    wireClick(side, event)
+    return
+  }
   if (event.button !== 2) return
   event.preventDefault()
   drag = { side, x: event.clientX, y: event.clientY }
@@ -292,7 +363,7 @@ onBeforeUnmount(() => {
     <div
       ref="topPaneEl"
       class="pane"
-      :class="{ placing: library.pendingComponent }"
+      :class="{ placing: library.pendingComponent, wiring: wireFrom !== null }"
       @wheel.prevent="onWheel('top', $event)"
       @mousedown="onMouseDown('top', $event)"
       @mousemove="onPaneMove('top', $event)"
@@ -309,12 +380,14 @@ onBeforeUnmount(() => {
         :components="board.components"
         :ghost="ghost.top"
         :ghost-rotation="ghostRot"
+        :wires="wires"
+        :wire-preview="wirePreview"
       />
     </div>
     <div
       ref="bottomPaneEl"
       class="pane"
-      :class="{ placing: library.pendingComponent }"
+      :class="{ placing: library.pendingComponent, wiring: wireFrom !== null }"
       @wheel.prevent="onWheel('bottom', $event)"
       @mousedown="onMouseDown('bottom', $event)"
       @mousemove="onPaneMove('bottom', $event)"
@@ -331,6 +404,8 @@ onBeforeUnmount(() => {
         :components="board.components"
         :ghost="ghost.bottom"
         :ghost-rotation="ghostRot"
+        :wires="wires"
+        :wire-preview="wirePreview"
       />
     </div>
   </div>
@@ -352,7 +427,8 @@ onBeforeUnmount(() => {
   overflow: hidden;
 }
 
-.pane.placing {
+.pane.placing,
+.pane.wiring {
   cursor: crosshair;
 }
 </style>

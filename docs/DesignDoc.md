@@ -206,13 +206,19 @@ rotates it; otherwise the wheel zooms the view — see Story 3.4.)
 A component is placed with its lowest-numbered pin on the pad under the cursor (the ghost follows
 the same rule), so clicking a pad puts that pin exactly there regardless of rotation. The snap
 target is centred on the middle of each pad: a pad captures the cursor only while the cursor is
-within half a pad pitch of its centre, in both axes.
+within half a pad pitch of its centre, in both axes. Placement is sticky: after a click the
+component stays on the cursor (keeping its rotation) so copies can be placed in a row, until
+another component is picked or Escape is pressed — Escape returns to wire-drawing mode.
 
 ### Epic 6 — Wiring
 
 **Story 6.1 — Wire between perf points and pins**
 As a user, I want to create wires by clicking from one perf point or pin to another, so that I can
-make electrical connections between components.
+make electrical connections between components. A left click starts a wire at the pad under the
+cursor (pins sit on pad coordinates, so clicking a pin wires its pad); a dashed rubber band follows
+the cursor snapped to pad centres, and a second click completes the wire. Clicking the start point
+again or pressing Escape cancels. Wires use the default colour/size until the wire tool's pickers
+arrive (Story 9.3; the 16-colour palette and the four sizes are already defined in the model).
 
 **Story 6.2 — Point-to-point and Manhattan routing**
 As a user, I want to choose between point-to-point (straight) and Manhattan (orthogonal) routing
@@ -228,7 +234,10 @@ navy, purple, magenta, pink, brown, gray.
 
 **Story 6.4 — One side per wire**
 As a user, I want each wire confined to a single side of the board, so that the drawing reflects
-that real wires run on one side only.
+that real wires run on one side only. The wire's side is the pane where the first click happened;
+the second click may land on either pane (both show the same physical board). On the opposite pane
+a wire draws as a faded see-through line, consistent with component see-through footprints
+(Story 5.2).
 
 ### Epic 7 — Nets
 

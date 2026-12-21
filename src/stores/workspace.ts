@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { createDefaultBoard, type BoardState } from './board'
+import type { Wire } from '../model/wire'
 import { parseLayoutFile, serializeDesigns, type LayoutFile } from '../model/layout'
 
 const STORAGE_KEY = 'perfdraw:workspace'
@@ -12,6 +13,7 @@ export interface Design {
   id: number
   title: string
   board: BoardState
+  wires: Wire[]
 }
 
 /**
@@ -40,6 +42,7 @@ export const useWorkspaceStore = defineStore('workspace', {
         id,
         title: `Design ${id}`,
         board: createDefaultBoard(),
+        wires: [],
       }
       this.designs.push(design)
       this.activeId = id
@@ -96,6 +99,7 @@ export const useWorkspaceStore = defineStore('workspace', {
         id: i + 1,
         title: d.title,
         board: d.board,
+        wires: d.wires,
       }))
       this.nextId = this.designs.length + 1
       this.activeId = this.designs[0]?.id ?? null

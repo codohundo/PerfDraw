@@ -1,10 +1,11 @@
 import { createDefaultBoard, normalizePlaced, type BoardState, type PlacedComponent } from '../stores/board'
+import { normalizeWire, type Wire } from './wire'
 
 /**
  * The on-disk / in-localStorage shape of a layout file (Story 2.1).
  *
- * `components` holds placed component instances (Epic 5); `wires` stays
- * empty until Epic 6. Keeping both keys in the format from the start means
+ * `components` holds placed component instances (Epic 5) and `wires` holds
+ * wires (Epic 6). Keeping both keys in the format from the start means
  * files saved today stay readable by later versions.
  */
 
@@ -14,7 +15,7 @@ export const LAYOUT_VERSION = 1
 export interface SerializedDesign {
   title: string
   board: BoardState
-  wires: unknown[]
+  wires: Wire[]
 }
 
 export interface LayoutFile {
@@ -24,7 +25,7 @@ export interface LayoutFile {
 }
 
 export function serializeDesigns(
-  designs: Array<{ title: string; board: BoardState }>,
+  designs: Array<{ title: string; board: BoardState; wires: Wire[] }>,
 ): LayoutFile {
   return {
     format: LAYOUT_FORMAT,
@@ -38,9 +39,15 @@ export function serializeDesigns(
         originY: d.board.originY,
         components: d.board.components.map((c) => ({ ...c })),
       },
-      wires: [],
+      wires: d.wires.map((w) => ({ ...w })),
     })),
   }
+}
+
+/** Wires from a file; malformed entries are dropped, missing means none. */
+function normalizeWires(raw: unknown): Wire[] {
+  if (!Array.isArray(raw)) return []
+  return raw.map(normalizeWire).filter((w): w is Wire => w !== null)
 }
 
 /** Board with validated components; older files without them load empty. */
@@ -78,7 +85,7 @@ export function parseLayoutFile(text: string): LayoutFile {
     designs: data.designs.map((d) => ({
       title: typeof d?.title === 'string' && d.title ? d.title : 'Design',
       board: normalizeBoard(d?.board),
-      wires: Array.isArray(d?.wires) ? d.wires : [],
+      wires: normalizeWires(d?.wires),
     })),
   }
 }

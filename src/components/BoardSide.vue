@@ -6,6 +6,7 @@ import {
   type PlacedComponent,
   type Rotation,
 } from '../stores/board'
+import { wireColorHex, WIRE_SIZES, type Wire } from '../model/wire'
 import { useLibraryStore } from '../stores/library'
 
 /**
@@ -16,6 +17,10 @@ import { useLibraryStore } from '../stores/library'
  * Placed components (Epic 5): this side's components draw solid; the other
  * side's draw as a faded see-through footprint (Story 5.2). `ghost` is the
  * pending component following the cursor in this pane (Story 5.3).
+ *
+ * Wires (Epic 6) draw the same way: solid on their own side, faded
+ * see-through on the other (Story 6.4). `wirePreview` is the rubber-band
+ * line from the wire's start point to the cursor while drawing.
  */
 const props = defineProps<{
   width: number
@@ -28,6 +33,8 @@ const props = defineProps<{
   components: PlacedComponent[]
   ghost: { x: number; y: number } | null
   ghostRotation: Rotation
+  wires: Wire[]
+  wirePreview: { x1: number; y1: number; x2: number; y2: number } | null
 }>()
 
 const library = useLibraryStore()
@@ -99,6 +106,43 @@ const ghostDrawn = computed(() => {
     outline: geo.outline.map((p) => `${screenX(p.x)},${p.y}`).join(' '),
   }
 })
+
+interface DrawnWire {
+  id: string
+  x1: number
+  y1: number
+  x2: number
+  y2: number
+  stroke: string
+  width: number
+  seeThrough: boolean
+}
+
+const drawnWires = computed<DrawnWire[]>(() =>
+  props.wires.map((w) => ({
+    id: w.id,
+    x1: screenX(w.x1),
+    y1: w.y1,
+    x2: screenX(w.x2),
+    y2: w.y2,
+    stroke: wireColorHex(w.color),
+    width: WIRE_SIZES[w.size],
+    seeThrough: w.side !== mySide,
+  })),
+)
+
+const previewDrawn = computed(() => {
+  const p = props.wirePreview
+  if (!p) return null
+  return {
+    x1: screenX(p.x1),
+    y1: p.y1,
+    x2: screenX(p.x2),
+    y2: p.y2,
+    anchorX: screenX(p.x1),
+    anchorY: p.y1,
+  }
+})
 </script>
 
 <template>
@@ -115,6 +159,31 @@ const ghostDrawn = computed(() => {
         rx="0.8"
       />
       <circle v-for="pad in pads" :key="`${pad.x}-${pad.y}`" :cx="pad.x" :cy="pad.y" r="0.3" class="pad" />
+
+      <!-- wires: solid on their own side, faded see-through on the other -->
+      <line
+        v-for="w in drawnWires"
+        :key="w.id"
+        :x1="w.x1"
+        :y1="w.y1"
+        :x2="w.x2"
+        :y2="w.y2"
+        :stroke="w.stroke"
+        :stroke-width="w.width"
+        class="wire"
+        :class="{ see: w.seeThrough }"
+      />
+
+      <!-- rubber-band preview while drawing a wire -->
+      <g v-if="previewDrawn" class="wire-preview">
+        <line
+          :x1="previewDrawn.x1"
+          :y1="previewDrawn.y1"
+          :x2="previewDrawn.x2"
+          :y2="previewDrawn.y2"
+        />
+        <circle :cx="previewDrawn.anchorX" :cy="previewDrawn.anchorY" r="0.34" class="anchor" />
+      </g>
 
       <!-- placed components: see-through first, then this side -->
       <g v-for="d in drawn" :key="d.id" class="comp" :class="{ see: d.seeThrough }">
@@ -186,6 +255,29 @@ const ghostDrawn = computed(() => {
 .pad {
   fill: #101410;
   stroke: #b87333;
+  stroke-width: 0.12;
+}
+
+/* Wires (Epic 6): stroke colour/width come from the wire itself; the
+   see-through side fades, mirroring the component see-through rule. */
+.wire {
+  stroke-linecap: round;
+}
+
+.wire.see {
+  opacity: 0.35;
+}
+
+.wire-preview line {
+  stroke: rgba(255, 255, 255, 0.75);
+  stroke-width: 0.1;
+  stroke-dasharray: 0.45 0.3;
+  stroke-linecap: round;
+}
+
+.wire-preview .anchor {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.85);
   stroke-width: 0.12;
 }
 

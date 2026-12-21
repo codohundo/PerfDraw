@@ -41,7 +41,7 @@ export const useLibraryStore = defineStore('library', {
   state: () => ({
     components: [] as LibraryComponent[],
     loaded: false,
-    /** Component picked from the menu, awaiting placement (next chunk). */
+    /** Component picked from the menu, awaiting placement (Story 5.3). */
     pendingGuid: null as string | null,
   }),
 
