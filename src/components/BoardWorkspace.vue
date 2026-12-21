@@ -223,6 +223,11 @@ const wireCursor = ref<GhostSpot | null>(null)
 // drawing (Story 6.2). Each drawn segment stores the bend it was drawn with.
 const manhattanBend = ref<ManhattanBend>(DEFAULT_WIRE_BEND)
 
+// Story 6.6: true while the current chain's start point is a free bend point
+// (a right-clicked via), so the next segment must also mark that endpoint as
+// a via — otherwise the pad would draw a connection ring it shouldn't have.
+const chainStartVia = ref(false)
+
 const wirePreview = computed(() => {
   const from = wireFrom.value
   const to = wireCursor.value
@@ -246,6 +251,7 @@ function cancelWire(): void {
   wireFrom.value = null
   wireCursor.value = null
   manhattanBend.value = DEFAULT_WIRE_BEND
+  chainStartVia.value = false
 }
 
 // Picking a component to place cancels any half-drawn wire so the next
@@ -257,36 +263,65 @@ watch(
   },
 )
 
+/**
+ * Commit the segment from the wire's start to `to`, then chain: the next
+ * segment starts right here, so a run of clicks draws a connected polyline.
+ * Escape ends the chain and the already-drawn segments stay. `via` marks the
+ * landing point as a free bend point (Story 6.6) instead of a connection.
+ */
+function commitSegment(to: GhostSpot, via: boolean): void {
+  const from = wireFrom.value
+  if (!from) return
+  workspace.activeDesign?.wires.push({
+    id: crypto.randomUUID(),
+    side: from.side,
+    x1: from.x,
+    y1: from.y,
+    x2: to.x,
+    y2: to.y,
+    // Stories 6.2/6.3: new wires pick up the wire tool defaults.
+    color: ui.wireColor,
+    size: ui.wireSize,
+    routing: ui.wireRouting,
+    ...(manhattanBend.value === 'vh' ? { bend: 'vh' as const } : {}),
+    // The start of this segment is a connection unless the chain began
+    // (or last landed) on a free bend point.
+    ...(chainStartVia.value ? { via1: true } : {}),
+    ...(via ? { via2: true } : {}),
+  })
+  wireFrom.value = { side: from.side, x: to.x, y: to.y }
+  wireCursor.value = to
+  chainStartVia.value = via
+}
+
 function wireClick(side: 'top' | 'bottom', event: MouseEvent): void {
   const spot = wireCursor.value ?? pointFromEvent(side, event)
   const from = wireFrom.value
   if (!from) {
     wireFrom.value = { side, x: spot.x, y: spot.y }
     wireCursor.value = spot
+    chainStartVia.value = false // a left click always connects
     return
   }
   if (spot.x === from.x && spot.y === from.y) {
     cancelWire() // clicking the segment's start point cancels the segment
     return
   }
-  // Commit the segment, then chain: the next wire starts right here, so a
-  // run of clicks draws a connected polyline. Escape ends the chain and the
-  // already-drawn segments stay.
-  workspace.activeDesign?.wires.push({
-    id: crypto.randomUUID(),
-    side: from.side,
-    x1: from.x,
-    y1: from.y,
-    x2: spot.x,
-    y2: spot.y,
-    // Stories 6.2/6.3: new wires pick up the wire tool defaults.
-    color: ui.wireColor,
-    size: ui.wireSize,
-    routing: ui.wireRouting,
-    ...(manhattanBend.value === 'vh' ? { bend: 'vh' as const } : {}),
-  })
-  wireFrom.value = { side: from.side, x: spot.x, y: spot.y }
-  wireCursor.value = spot
+  commitSegment(spot, false)
+}
+
+/**
+ * Story 6.6: a right click (without dragging) while drawing commits the
+ * current segment onto the pad under the cursor as a free bend point — the
+ * wire routes around that pad without implying a connection — and continues
+ * the chain from it.
+ */
+function wireViaClick(side: 'top' | 'bottom', event: MouseEvent): void {
+  const from = wireFrom.value
+  if (!from) return
+  const spot = pointFromEvent(side, event)
+  if (spot.x === from.x && spot.y === from.y) return
+  commitSegment(spot, true)
 }
 
 // --- Story 3.4: wheel zoom, anchored at the cursor ---
@@ -342,7 +377,16 @@ function onWheel(side: 'top' | 'bottom', event: WheelEvent): void {
 }
 
 // --- Story 3.5: right-drag pan, mirrored between the panes ---
-let drag: { side: 'top' | 'bottom'; x: number; y: number } | null = null
+let drag: {
+  side: 'top' | 'bottom'
+  x: number
+  y: number
+  moved: number // total travel, so a still right-click is not a pan
+} | null = null
+
+// Right presses that travel less than this are right-clicks (Story 6.6),
+// not pans.
+const RIGHT_CLICK_SLOP_PX = 4
 
 function onMouseDown(side: 'top' | 'bottom', event: MouseEvent): void {
   if (event.button === 0 && library.pendingComponent) {
@@ -356,7 +400,7 @@ function onMouseDown(side: 'top' | 'bottom', event: MouseEvent): void {
   }
   if (event.button !== 2) return
   event.preventDefault()
-  drag = { side, x: event.clientX, y: event.clientY }
+  drag = { side, x: event.clientX, y: event.clientY, moved: 0 }
   window.addEventListener('mousemove', onMouseMove)
   window.addEventListener('mouseup', onMouseUp)
 }
@@ -368,6 +412,7 @@ function onMouseMove(event: MouseEvent): void {
   const dy = event.clientY - drag.y
   drag.x = event.clientX
   drag.y = event.clientY
+  drag.moved += Math.abs(dx) + Math.abs(dy)
   if (drag.side === 'top') {
     view.value.cx -= dx * ux
   } else {
@@ -379,10 +424,16 @@ function onMouseMove(event: MouseEvent): void {
   clampView()
 }
 
-function onMouseUp(): void {
+function onMouseUp(event: MouseEvent): void {
+  const finished = drag
   drag = null
   window.removeEventListener('mousemove', onMouseMove)
   window.removeEventListener('mouseup', onMouseUp)
+  // Story 6.6: a right press that never travelled is a right-click — while
+  // drawing, that places a free bend point instead of a connection.
+  if (event.button === 2 && finished && finished.moved < RIGHT_CLICK_SLOP_PX) {
+    wireViaClick(finished.side, event)
+  }
 }
 
 onBeforeUnmount(() => {

@@ -60,6 +60,13 @@ export interface Wire {
   routing: WireRouting
   /** Manhattan bend order; defaults to 'hv' when absent. */
   bend?: ManhattanBend
+  /**
+   * Story 6.6: an endpoint placed with right-click is a free bend point —
+   * the wire routes through that pad coordinate but is NOT soldered to it.
+   * Absent/false means the endpoint is a connection (joint).
+   */
+  via1?: boolean
+  via2?: boolean
 }
 
 export interface WirePoint {
@@ -137,5 +144,21 @@ export function normalizeWire(raw: unknown): Wire | null {
   // Files saved before bend existed default to horizontal-first.
   const bend: ManhattanBend | undefined =
     w.bend === 'vh' ? 'vh' : w.bend === 'hv' ? 'hv' : undefined
-  return { id: w.id, side, x1, y1, x2, y2, color, size, routing, ...(bend ? { bend } : {}) }
+  // Files saved before vias existed have all endpoints connected.
+  const via1 = w.via1 === true ? true : undefined
+  const via2 = w.via2 === true ? true : undefined
+  return {
+    id: w.id,
+    side,
+    x1,
+    y1,
+    x2,
+    y2,
+    color,
+    size,
+    routing,
+    ...(bend ? { bend } : {}),
+    ...(via1 ? { via1 } : {}),
+    ...(via2 ? { via2 } : {}),
+  }
 }

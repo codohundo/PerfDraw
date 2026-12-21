@@ -162,6 +162,35 @@ const previewDrawn = computed(() => {
     anchorY: p.y1,
   }
 })
+
+interface JointPin {
+  key: string
+  x: number
+  y: number
+}
+
+/**
+ * Story 6.5: a joint (left-clicked) wire end puts a single pin on its pad,
+ * in the normal pin colour, on BOTH panes at full colour — these are real
+ * soldered pins (net junctions), not wire-coloured decoration. Story 6.6: a
+ * via (right-clicked) end is just a corner in the wire, so only joints are
+ * collected here.
+ */
+const jointPins = computed<JointPin[]>(() => {
+  const joints = new Map<string, JointPin>()
+  for (const w of props.wires) {
+    const ends: Array<[number, number, boolean | undefined]> = [
+      [w.x1, w.y1, w.via1],
+      [w.x2, w.y2, w.via2],
+    ]
+    for (const [x, y, via] of ends) {
+      if (via) continue
+      const key = `${x},${y}`
+      if (!joints.has(key)) joints.set(key, { key, x: screenX(x), y })
+    }
+  }
+  return [...joints.values()]
+})
 </script>
 
 <template>
@@ -188,6 +217,18 @@ const previewDrawn = computed(() => {
         :stroke-width="w.width"
         class="wire"
         :class="{ see: w.seeThrough }"
+      />
+
+      <!-- Story 6.5: a connected wire end puts a single pin on its pad,
+           normal pin colour, full colour on both panes. Via (right-click)
+           corners draw nothing. -->
+      <circle
+        v-for="m in jointPins"
+        :key="`j${m.key}`"
+        :cx="m.x"
+        :cy="m.y"
+        r="0.26"
+        class="pin"
       />
 
       <!-- rubber-band preview while drawing a wire -->
@@ -297,6 +338,8 @@ const previewDrawn = computed(() => {
   stroke: rgba(255, 255, 255, 0.85);
   stroke-width: 0.12;
 }
+
+
 
 .outline {
   fill: rgba(140, 170, 255, 0.1);

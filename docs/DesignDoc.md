@@ -145,7 +145,9 @@ the component set is extensible without changing the application.
 Every pin carries a number: a positive integer, unique within the component. Numbers need not start
 at 1 or be contiguous. A component whose pin numbers violate this (missing, non-integer, negative,
 or duplicated) is rejected when the library loads, with a console warning, so bad data never
-reaches the board. Pin numbers are drawn next to each pin on both sides of the board.
+reaches the board. Pin numbers are drawn next to each pin on both sides of the board. The bundled
+sample library includes a single-pin "Pin" part (no body outline), so a soldered junction pin can
+be placed manually — the same node connection pins create when wires land on a pad (Story 6.5).
 
 **Story 4.2 — Top menu bar generated from the library**
 As a user, I want a top toolbar with a dropdown menu for each component category, and the menus
@@ -250,11 +252,36 @@ the second click may land on either pane (both show the same physical board). On
 a wire draws as a faded see-through line, consistent with component see-through footprints
 (Story 5.2).
 
+**Story 6.5 — Connection pin on wire endpoints**
+As a user, I want a left-clicked wire endpoint to put a single pin on the pad it lands on, so that
+I can see at a glance which pads a wire is actually connected to. The pin is drawn in the normal
+pin colour, on BOTH panes at full colour (the connection is physical, even though the wire itself
+is one-sided — like component pins showing through the board). Connection pins are derived from
+the drawn wires, so they survive reload and file round-trips for free. These pins are real soldered
+pins and may be used as wire vias: a pad carrying a connection pin is a net junction where wires
+on the top and the bottom can join and continue on either side. The same part exists in the sample
+library (Story 4.1) so connection pins can also be placed manually.
+
+**Story 6.6 — Free corners (route around a pad without connecting)**
+As a user, I want to right-click while drawing to put a corner into the wire WITHOUT it touching
+the pad, so that I can route a wire around obstacles without implying that it is soldered to pads
+it need not touch. A right-clicked endpoint is stored as a "via": the wire runs to that pad
+coordinate, the next segment continues from it (chaining, Story 6.1), and the pad is left
+completely untouched visually — no highlight, no marker; it is just a corner in the wire.
+Right-drag pan is unaffected: a right press that travels is a pan, one that stays put is a
+right-click. Wires saved before vias existed load with every endpoint connected.
+
 ### Epic 7 — Nets
 
 **Story 7.1 — Net tracking**
 As a user, I want the application to automatically track nets (sets of points connected by wires),
 so that I can see what is electrically connected.
+
+Net tracking must distinguish wire nodes from junctions, and the data model already carries the
+difference: a via corner (Story 6.6) is just a bend in a wire's path — NOT soldered, NOT a
+junction; it must never join nets. A connection pin (Story 6.5) IS a real soldered pin, so a pad
+carrying one is a junction node: wires on the top and the bottom can join through it and continue
+on either side. (Manually placed single-pin parts, Story 4.1 sample, are the same kind of node.)
 
 **Story 7.2 — Net naming and export**
 As a user, I want to name nets and export the net list as a plain text list of nets (one net per
