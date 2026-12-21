@@ -1,19 +1,12 @@
 <script setup lang="ts">
+import BoardWorkspace from './BoardWorkspace.vue'
 import { useWorkspaceStore } from '../stores/workspace'
 
 const workspace = useWorkspaceStore()
 </script>
 
 <template>
-  <div v-if="workspace.activeDesign" class="design-view">
-    <p class="placeholder">
-      {{ workspace.activeDesign.title }} — board view arrives with Epic 3.
-    </p>
-    <p class="placeholder">
-      Default board: {{ workspace.activeDesign.board.height }} pads tall &times;
-      {{ workspace.activeDesign.board.width }} pads wide.
-    </p>
-  </div>
+  <BoardWorkspace v-if="workspace.activeDesign" />
 
   <div v-else class="design-view empty">
     <p>No designs open.</p>
