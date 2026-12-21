@@ -150,3 +150,35 @@ function xy(key: string): [number, number] {
   const [x, y] = key.split(',').map(Number)
   return [x, y]
 }
+
+/**
+ * Stable identity for a net (Stories 7.2/7.3), used to key user-given names:
+ * the sorted joint (soldered) pads of the net. Nets whose pads change get a
+ * fresh identity and fall back to their automatic name — names follow the
+ * copper, not the other way round.
+ */
+export function netKey(net: Net): string {
+  const joints = net.pads.filter((p) => !p.via)
+  const src = joints.length > 0 ? joints : net.pads
+  return [...src]
+    .map((p) => padKey(p.x, p.y))
+    .sort()
+    .join(';')
+}
+
+/**
+ * The exported net list (Story 7.2): one net per line,
+ * `Name: (x, y) (x, y) …` with every soldered pad of the net, sorted.
+ */
+export function netListText(nets: Net[], nameOf: (net: Net) => string): string {
+  return nets
+    .map((n) => {
+      const points = n.pads
+        .filter((p) => !p.via)
+        .map((p) => `(${p.x}, ${p.y})`)
+        .sort()
+        .join(' ')
+      return `${nameOf(n)}: ${points}`.trimEnd()
+    })
+    .join('\n')
+}

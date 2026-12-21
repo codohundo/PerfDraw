@@ -68,6 +68,15 @@ const routings: Array<{ key: WireRouting; label: string }> = [
         />
       </div>
     </div>
+
+    <button
+      class="nets-toggle"
+      :class="{ on: ui.netPanelOpen }"
+      :aria-pressed="ui.netPanelOpen"
+      @click="ui.toggleNetPanel()"
+    >
+      Nets
+    </button>
   </div>
 </template>
 
@@ -143,5 +152,25 @@ const routings: Array<{ key: WireRouting; label: string }> = [
 .swatch.on {
   outline: 2px solid #fff;
   outline-offset: 1px;
+}
+
+.nets-toggle {
+  margin-left: auto;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 5px;
+  background: none;
+  color: rgba(255, 255, 255, 0.7);
+  font-size: 12px;
+  padding: 3px 12px;
+  cursor: pointer;
+}
+
+.nets-toggle:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.nets-toggle.on {
+  background: rgba(120, 150, 255, 0.35);
+  color: #fff;
 }
 </style>

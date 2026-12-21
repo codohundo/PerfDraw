@@ -1,0 +1,122 @@
+<script setup lang="ts">
+import { useDesignNets } from '../composables/useDesignNets'
+
+/**
+ * The net list panel (Story 7.3): every net of the active design with its
+ * name. Names are user-editable (keyed by the net's soldered pads) and fall
+ * back to an automatic "Net N". The panel is a review tool — it lists the
+ * connections so they can be checked and named before exporting.
+ */
+const { rows, setName } = useDesignNets()
+</script>
+
+<template>
+  <aside class="net-panel" aria-label="Net list">
+    <div class="net-panel-head">
+      <span class="net-panel-title">Nets</span>
+      <span class="net-count">{{ rows.length }}</span>
+    </div>
+
+    <p v-if="rows.length === 0" class="net-empty">
+      No nets yet. Draw a wire between two points to create one.
+    </p>
+
+    <ul v-else class="net-list">
+      <li v-for="row in rows" :key="row.key" class="net-row">
+        <input
+          class="net-name"
+          :value="row.name"
+          spellcheck="false"
+          aria-label="Net name"
+          @change="setName(row.key, ($event.target as HTMLInputElement).value.trim())"
+        />
+        <span class="net-points">
+          <template v-if="row.net.pads.filter((p) => !p.via).length">
+            {{ row.net.pads
+              .filter((p) => !p.via)
+              .map((p) => `(${p.x}, ${p.y})`)
+              .sort()
+              .join(' ') }}
+          </template>
+          <template v-else>via-only run</template>
+        </span>
+      </li>
+    </ul>
+  </aside>
+</template>
+
+<style scoped>
+.net-panel {
+  display: flex;
+  flex-direction: column;
+  width: 240px;
+  flex-shrink: 0;
+  border-left: 1px solid rgba(0, 0, 0, 0.35);
+  background: #232329;
+  overflow-y: auto;
+}
+
+.net-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.net-panel-title {
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.net-count {
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 11px;
+}
+
+.net-empty {
+  margin: 0;
+  padding: 10px;
+  color: rgba(255, 255, 255, 0.45);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.net-list {
+  list-style: none;
+  margin: 0;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.net-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.net-name {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+  font-size: 12px;
+  padding: 4px 6px;
+}
+
+.net-name:focus {
+  outline: 1px solid rgba(255, 255, 255, 0.4);
+}
+
+.net-points {
+  color: rgba(255, 255, 255, 0.45);
+  font-size: 11px;
+  padding: 0 2px;
+  word-break: break-all;
+}
+</style>

@@ -16,6 +16,8 @@ export interface SerializedDesign {
   title: string
   board: BoardState
   wires: Wire[]
+  /** User-given net names, keyed by netKey (Stories 7.2/7.3). */
+  netNames: Record<string, string>
 }
 
 export interface LayoutFile {
@@ -25,7 +27,12 @@ export interface LayoutFile {
 }
 
 export function serializeDesigns(
-  designs: Array<{ title: string; board: BoardState; wires: Wire[] }>,
+  designs: Array<{
+    title: string
+    board: BoardState
+    wires: Wire[]
+    netNames?: Record<string, string>
+  }>,
 ): LayoutFile {
   return {
     format: LAYOUT_FORMAT,
@@ -40,8 +47,20 @@ export function serializeDesigns(
         components: d.board.components.map((c) => ({ ...c })),
       },
       wires: d.wires.map((w) => ({ ...w })),
+      netNames: { ...(d.netNames ?? {}) },
     })),
   }
+}
+
+/** Net-name map from a file; malformed entries dropped, missing means none. */
+function normalizeNetNames(raw: unknown): Record<string, string> {
+  const out: Record<string, string> = {}
+  if (raw && typeof raw === 'object') {
+    for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+      if (typeof v === 'string' && v) out[k] = v
+    }
+  }
+  return out
 }
 
 /** Wires from a file; malformed entries are dropped, missing means none. */
@@ -86,6 +105,7 @@ export function parseLayoutFile(text: string): LayoutFile {
       title: typeof d?.title === 'string' && d.title ? d.title : 'Design',
       board: normalizeBoard(d?.board),
       wires: normalizeWires(d?.wires),
+      netNames: normalizeNetNames(d?.netNames),
     })),
   }
 }

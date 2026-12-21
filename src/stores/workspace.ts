@@ -14,6 +14,8 @@ export interface Design {
   title: string
   board: BoardState
   wires: Wire[]
+  /** User-given net names keyed by netKey (Stories 7.2/7.3). */
+  netNames: Record<string, string>
 }
 
 /**
@@ -43,6 +45,7 @@ export const useWorkspaceStore = defineStore('workspace', {
         title: `Design ${id}`,
         board: createDefaultBoard(),
         wires: [],
+        netNames: {},
       }
       this.designs.push(design)
       this.activeId = id
@@ -100,6 +103,7 @@ export const useWorkspaceStore = defineStore('workspace', {
         title: d.title,
         board: d.board,
         wires: d.wires,
+        netNames: { ...d.netNames },
       }))
       this.nextId = this.designs.length + 1
       this.activeId = this.designs[0]?.id ?? null

@@ -2,9 +2,12 @@
 import { ref, watch } from 'vue'
 import { useUiStore } from '../stores/ui'
 import { useWorkspaceStore } from '../stores/workspace'
+import { useDesignNets } from '../composables/useDesignNets'
+import { netListText } from '../model/nets'
 
 const workspace = useWorkspaceStore()
 const ui = useUiStore()
+const { rows } = useDesignNets()
 const open = ref(false)
 const fileInput = ref<HTMLInputElement | null>(null)
 
@@ -28,6 +31,24 @@ function close(): void {
 
 function save(): void {
   workspace.saveToFile()
+  close()
+}
+
+/** Story 7.2: download the active design's net list as plain text. */
+function exportNetList(): void {
+  const design = workspace.activeDesign
+  if (!design) return
+  const text = netListText(
+    rows.value.map((r) => r.net),
+    (net) => rows.value.find((r) => r.net === net)?.name ?? 'Net',
+  )
+  const blob = new Blob([text ? `${text}\n` : ''], { type: 'text/plain' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `${design.title.replace(/[^\w-]+/g, '-')}-netlist.txt`
+  link.click()
+  URL.revokeObjectURL(url)
   close()
 }
 
@@ -69,6 +90,9 @@ async function onFileChosen(event: Event): Promise<void> {
         </button>
         <button role="menuitem" @click="save">Save layout…</button>
         <button role="menuitem" @click="pickFile">Open layout…</button>
+        <button role="menuitem" :disabled="!workspace.activeDesign" @click="exportNetList">
+          Export net list…
+        </button>
       </div>
     </template>
 
@@ -141,5 +165,14 @@ async function onFileChosen(event: Event): Promise<void> {
 
 .dropdown button:hover {
   background: rgba(255, 255, 255, 0.12);
+}
+
+.dropdown button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.dropdown button:disabled:hover {
+  background: none;
 }
 </style>

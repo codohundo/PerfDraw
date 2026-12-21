@@ -1,15 +1,21 @@
 <script setup lang="ts">
 import BoardWorkspace from './BoardWorkspace.vue'
+import NetPanel from './NetPanel.vue'
 import WireSettingsBar from './WireSettingsBar.vue'
 import { useWorkspaceStore } from '../stores/workspace'
+import { useUiStore } from '../stores/ui'
 
 const workspace = useWorkspaceStore()
+const ui = useUiStore()
 </script>
 
 <template>
   <template v-if="workspace.activeDesign">
     <WireSettingsBar />
-    <BoardWorkspace />
+    <div class="design-body">
+      <BoardWorkspace />
+      <NetPanel v-if="ui.netPanelOpen" />
+    </div>
   </template>
 
   <div v-else class="design-view empty">
@@ -19,6 +25,12 @@ const workspace = useWorkspaceStore()
 </template>
 
 <style scoped>
+.design-body {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+
 .design-view {
   flex: 1;
   display: flex;

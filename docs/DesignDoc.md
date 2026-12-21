@@ -295,9 +295,20 @@ without ever merging into the pad's soldered joint.
 As a user, I want to name nets and export the net list as a plain text list of nets (one net per
 line, with its connected points), so that I can document the design and hand it off.
 
+Implemented: File → "Export net list…" downloads the active design as `<title>-netlist.txt`, one
+net per line as `Name: (x, y) (x, y) …` listing every soldered pad (via-only runs excluded from
+the points). A net's identity — the key its custom name is stored under — is the sorted set of
+its soldered pads, so names follow the copper: edit the pads and the name resets to automatic.
+Names persist with the design (layout file + localStorage).
+
 **Story 7.3 — Net list panel**
 As a user, I want a side panel listing all nets, where each net's name is shown and can be
 edited, so that I can review and name the connections without hunting around the board.
+
+Implemented: a "Nets" toggle on the wire tool bar opens a right-hand panel listing every net of
+the active design with an editable name (blank falls back to the automatic "Net N") and its
+soldered pad coordinates. Panel and export share one net computation (`useDesignNets`), so they
+can never disagree.
 
 ---
 

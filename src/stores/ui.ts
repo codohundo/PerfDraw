@@ -54,6 +54,14 @@ export const useUiStore = defineStore('ui', () => {
     activeMenu.value = key
   }
 
+  // Story 7.3: the net list side panel. A view preference for this session;
+  // it is not design content, so it is not persisted.
+  const netPanelOpen = ref(false)
+
+  function toggleNetPanel(): void {
+    netPanelOpen.value = !netPanelOpen.value
+  }
+
   const stored = loadWireDefaults()
   const wireColor = ref<string>(stored.color)
   const wireSize = ref<WireSize>(stored.size)
@@ -92,6 +100,8 @@ export const useUiStore = defineStore('ui', () => {
   return {
     activeMenu,
     setActiveMenu,
+    netPanelOpen,
+    toggleNetPanel,
     wireColor,
     wireSize,
     wireRouting,
