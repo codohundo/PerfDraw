@@ -1,0 +1,60 @@
+/**
+ * Component library data model (Story 4.1).
+ *
+ * Coordinates are in pad pitches (0.1") on the component's own grid,
+ * origin at the component's reference pin. This schema is what the
+ * component editor (Epic 10) will write and what library import/export
+ * (Stories 4.3/4.4) carries.
+ */
+
+export interface Point {
+  x: number
+  y: number
+}
+
+export interface Pin extends Point {
+  name: string
+}
+
+export interface LibraryComponent {
+  guid: string
+  name: string
+  description: string
+  /** Path of categories, outermost first, e.g. ["ICs", "DIP-14"]. */
+  category: string[]
+  /** Tombstone marker (Story 4.5); deleted parts are hidden from menus. */
+  deleted: boolean
+  /** Body outline as a polygon in pad coordinates. */
+  outline: Point[]
+  pins: Pin[]
+}
+
+/** One library JSON file may contain several components. */
+export interface LibraryFile {
+  components: LibraryFileComponent[]
+}
+
+/** As parsed from JSON: deleted/outline optional, defaults applied. */
+export interface LibraryFileComponent {
+  guid: string
+  name: string
+  description?: string
+  category?: string[]
+  deleted?: boolean
+  outline?: Point[]
+  pins?: Pin[]
+}
+
+export function normalizeComponent(raw: LibraryFileComponent): LibraryComponent | null {
+  if (!raw || typeof raw.guid !== 'string' || !raw.guid) return null
+  if (typeof raw.name !== 'string' || !raw.name) return null
+  return {
+    guid: raw.guid,
+    name: raw.name,
+    description: typeof raw.description === 'string' ? raw.description : '',
+    category: Array.isArray(raw.category) ? raw.category.filter((c) => typeof c === 'string') : [],
+    deleted: raw.deleted === true,
+    outline: Array.isArray(raw.outline) ? raw.outline : [],
+    pins: Array.isArray(raw.pins) ? raw.pins : [],
+  }
+}

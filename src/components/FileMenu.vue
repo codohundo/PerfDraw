@@ -1,19 +1,39 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
+import { useUiStore } from '../stores/ui'
 import { useWorkspaceStore } from '../stores/workspace'
 
 const workspace = useWorkspaceStore()
+const ui = useUiStore()
 const open = ref(false)
 const fileInput = ref<HTMLInputElement | null>(null)
 
+// A different top-level menu opening closes this one (and vice versa).
+watch(
+  () => ui.activeMenu,
+  (key) => {
+    if (key !== null && key !== 'file') open.value = false
+  },
+)
+
+function toggle(): void {
+  open.value = !open.value
+  ui.setActiveMenu(open.value ? 'file' : null)
+}
+
+function close(): void {
+  open.value = false
+  if (ui.activeMenu === 'file') ui.setActiveMenu(null)
+}
+
 function save(): void {
   workspace.saveToFile()
-  open.value = false
+  close()
 }
 
 function pickFile(): void {
   fileInput.value?.click()
-  open.value = false
+  close()
 }
 
 async function onFileChosen(event: Event): Promise<void> {
@@ -39,12 +59,12 @@ async function onFileChosen(event: Event): Promise<void> {
 
 <template>
   <div class="file-menu">
-    <button class="file-button" @click="open = !open">File</button>
+    <button class="file-button" @click="toggle">File</button>
 
     <template v-if="open">
-      <div class="overlay" @click="open = false"></div>
+      <div class="overlay" @click="close"></div>
       <div class="dropdown" role="menu">
-        <button role="menuitem" @click="workspace.addDesign(); open = false">
+        <button role="menuitem" @click="workspace.addDesign(); close()">
           New design
         </button>
         <button role="menuitem" @click="save">Save layout…</button>
@@ -68,6 +88,10 @@ async function onFileChosen(event: Event): Promise<void> {
 }
 
 .file-button {
+  /* Above the click-away overlays so switching from another open menu
+     to File takes a single click. */
+  position: relative;
+  z-index: 11;
   border: none;
   background: none;
   color: rgba(255, 255, 255, 0.8);

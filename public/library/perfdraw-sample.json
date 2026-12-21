@@ -1,0 +1,92 @@
+{
+  "components": [
+    {
+      "guid": "3f9c1a2e-7b4d-4e8a-9c1d-2a5f6b7e8d90",
+      "name": "74HC00",
+      "description": "Quad 2-input NAND gate, DIP-14",
+      "category": ["ICs", "DIP-14"],
+      "deleted": false,
+      "outline": [
+        { "x": -1, "y": -1 },
+        { "x": 4, "y": -1 },
+        { "x": 4, "y": 7 },
+        { "x": -1, "y": 7 }
+      ],
+      "pins": [
+        { "x": 0, "y": 0, "name": "1" },
+        { "x": 0, "y": 1, "name": "2" },
+        { "x": 0, "y": 2, "name": "3" },
+        { "x": 0, "y": 3, "name": "4" },
+        { "x": 0, "y": 4, "name": "5" },
+        { "x": 0, "y": 5, "name": "6" },
+        { "x": 0, "y": 6, "name": "7" },
+        { "x": 3, "y": 6, "name": "8" },
+        { "x": 3, "y": 5, "name": "9" },
+        { "x": 3, "y": 4, "name": "10" },
+        { "x": 3, "y": 3, "name": "11" },
+        { "x": 3, "y": 2, "name": "12" },
+        { "x": 3, "y": 1, "name": "13" },
+        { "x": 3, "y": 0, "name": "14" }
+      ]
+    },
+    {
+      "guid": "8d2e5f6a-1c3b-4a7d-8e9f-0a1b2c3d4e5f",
+      "name": "NE555",
+      "description": "Precision timer, DIP-8",
+      "category": ["ICs", "DIP-8"],
+      "deleted": false,
+      "outline": [
+        { "x": -1, "y": -1 },
+        { "x": 4, "y": -1 },
+        { "x": 4, "y": 3 },
+        { "x": -1, "y": 3 }
+      ],
+      "pins": [
+        { "x": 0, "y": 0, "name": "1" },
+        { "x": 0, "y": 1, "name": "2" },
+        { "x": 0, "y": 2, "name": "3" },
+        { "x": 0, "y": 3, "name": "4" },
+        { "x": 3, "y": 3, "name": "5" },
+        { "x": 3, "y": 2, "name": "6" },
+        { "x": 3, "y": 1, "name": "7" },
+        { "x": 3, "y": 0, "name": "8" }
+      ]
+    },
+    {
+      "guid": "1b6c7d8e-9f0a-4b1c-2d3e-4f5a6b7c8d9e",
+      "name": "Resistor",
+      "description": "Axial lead resistor, 2 pins",
+      "category": ["Discrete", "Resistors"],
+      "deleted": false,
+      "outline": [
+        { "x": -0.5, "y": -0.5 },
+        { "x": 3.5, "y": -0.5 },
+        { "x": 3.5, "y": 0.5 },
+        { "x": -0.5, "y": 0.5 }
+      ],
+      "pins": [
+        { "x": 0, "y": 0, "name": "1" },
+        { "x": 3, "y": 0, "name": "2" }
+      ]
+    },
+    {
+      "guid": "5a4b3c2d-1e0f-4a9b-8c7d-6e5f4a3b2c1d",
+      "name": "Header 4",
+      "description": "Single-row 4-pin header",
+      "category": ["Connectors", "Headers"],
+      "deleted": false,
+      "outline": [
+        { "x": -0.5, "y": -0.5 },
+        { "x": 0.5, "y": -0.5 },
+        { "x": 0.5, "y": 3.5 },
+        { "x": -0.5, "y": 3.5 }
+      ],
+      "pins": [
+        { "x": 0, "y": 0, "name": "1" },
+        { "x": 0, "y": 1, "name": "2" },
+        { "x": 0, "y": 2, "name": "3" },
+        { "x": 0, "y": 3, "name": "4" }
+      ]
+    }
+  ]
+}

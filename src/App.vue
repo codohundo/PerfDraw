@@ -1,13 +1,18 @@
 <script setup lang="ts">
 import { onMounted } from 'vue'
 import FileMenu from './components/FileMenu.vue'
+import MenuBar from './components/MenuBar.vue'
 import TabBar from './components/TabBar.vue'
 import DesignView from './components/DesignView.vue'
+import { useLibraryStore } from './stores/library'
 import { useWorkspaceStore } from './stores/workspace'
 
 const workspace = useWorkspaceStore()
+const library = useLibraryStore()
 
 onMounted(() => {
+  // Story 4.1: pull in every JSON file from the library folder.
+  void library.loadBundled()
   // Story 2.3: come back to what was open last time.
   if (!workspace.restoreFromLocalStorage()) {
     workspace.addDesign()
@@ -31,6 +36,11 @@ onMounted(() => {
     <header class="app-bar">
       <span class="app-name">PerfDraw</span>
       <FileMenu />
+      <MenuBar />
+      <div v-if="library.pendingComponent" class="pending">
+        Placing: {{ library.pendingComponent.name }}
+        <button aria-label="Cancel placement" @click="library.setPending(null)">×</button>
+      </div>
     </header>
     <TabBar />
     <DesignView />
@@ -59,5 +69,28 @@ onMounted(() => {
   font-size: 13px;
   font-weight: 600;
   letter-spacing: 0.02em;
+}
+
+.pending {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.75);
+}
+
+.pending button {
+  border: none;
+  background: none;
+  color: inherit;
+  font-size: 14px;
+  cursor: pointer;
+  padding: 0 4px;
+  border-radius: 4px;
+}
+
+.pending button:hover {
+  background: rgba(255, 255, 255, 0.15);
 }
 </style>
