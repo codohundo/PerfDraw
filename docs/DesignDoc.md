@@ -148,6 +148,8 @@ or duplicated) is rejected when the library loads, with a console warning, so ba
 reaches the board. Pin numbers are drawn next to each pin on both sides of the board. The bundled
 sample library includes a single-pin "Pin" part (no body outline), so a soldered junction pin can
 be placed manually — the same node connection pins create when wires land on a pad (Story 6.5).
+Components may carry an optional `refPrefix` override for their reference-designator prefix
+(Story 5.4); the sample "Pin" part sets `"refPrefix": "TP"`.
 
 **Story 4.2 — Top menu bar generated from the library**
 As a user, I want a top toolbar with a dropdown menu for each component category, and the menus
@@ -211,6 +213,19 @@ target is centred on the middle of each pad: a pad captures the cursor only whil
 within half a pad pitch of its centre, in both axes. Placement is sticky: after a click the
 component stays on the cursor (keeping its rotation) so copies can be placed in a row, until
 another component is picked or Escape is pressed — Escape returns to wire-drawing mode.
+
+**Story 5.4 — Reference designators**
+As a user, I want every placed component instance to carry a short reference designator (U0, R1,
+C2, …) so I can tell instances of the same part apart on the board and in the net list.
+
+Implemented: each placed instance gets a `ref` assigned at placement — the next free number for
+the part's prefix, starting at 0 (first IC is U0, then U1, …). The prefix comes from, in order:
+an explicit `refPrefix` override in the component library entry; a keyword in the component's
+name (the usual schematic symbol letters — U ICs, R resistors, C capacitors, L inductors, D
+diodes, Q transistors, Y crystals, SW switches, J connectors, K relays, T transformers, F fuses,
+RV pots, BZ buzzers, BT batteries, TP test points); a keyword in any category path segment; or
+"X" as a last resort. The board label shows the instance ref (falling back to the library name
+for instances saved before designators existed). Refs persist with the design.
 
 ### Epic 6 — Wiring
 
@@ -296,8 +311,9 @@ As a user, I want to name nets and export the net list as a plain text list of n
 line, with its connected points), so that I can document the design and hand it off.
 
 Implemented: File → "Export net list…" downloads the active design as `<title>-netlist.txt`, one
-net per line as `Name: (x, y) (x, y) …` listing every soldered pad (via-only runs excluded from
-the points). A net's identity — the key its custom name is stored under — is the sorted set of
+net per line as `Name: point point …`. A point is the pin's label (`U0-1`) when the net touches
+that pad through a component pin, and `(x, y)` for a plain soldered pad; via tips are never
+listed. A net's identity — the key its custom name is stored under — is the sorted set of
 its soldered pads, so names follow the copper: edit the pads and the name resets to automatic.
 Names persist with the design (layout file + localStorage).
 
@@ -306,9 +322,22 @@ As a user, I want a side panel listing all nets, where each net's name is shown 
 edited, so that I can review and name the connections without hunting around the board.
 
 Implemented: a "Nets" toggle on the wire tool bar opens a right-hand panel listing every net of
-the active design with an editable name (blank falls back to the automatic "Net N") and its
-soldered pad coordinates. Panel and export share one net computation (`useDesignNets`), so they
-can never disagree.
+the active design with an editable name (blank falls back to the automatic name, Story 7.4) and
+its connection points — pin labels (`U0-1`) where a component pin sits, pad coordinates
+otherwise. Panel and export share one net computation (`useDesignNets`), so they can never
+disagree.
+
+Highlighting is two-way: hovering a net row lights up that net on both board panes, and hovering
+a wire, connection pin, or component pin on the board highlights its row in the panel. The
+shared state is the net's key in the ui store, so every view resolves the same net independently.
+
+**Story 7.4 — Default net names from pins**
+As a user, I want nets created by component pins to be named automatically after those pins, so
+that the net list is meaningful before I rename anything.
+
+Implemented: a net containing component pins defaults to `<ref>-<pinNumber>` of its first pin
+(sorted by reference designator, then pin number) — e.g. U0-1. Wire-only nets fall back to
+"Net N". A user-given name always wins, and the export uses the same names.
 
 ---
 

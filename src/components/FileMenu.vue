@@ -39,8 +39,7 @@ function exportNetList(): void {
   const design = workspace.activeDesign
   if (!design) return
   const text = netListText(
-    rows.value.map((r) => r.net),
-    (net) => rows.value.find((r) => r.net === net)?.name ?? 'Net',
+    rows.value.map((r) => ({ name: r.name, points: r.points })),
   )
   const blob = new Blob([text ? `${text}\n` : ''], { type: 'text/plain' })
   const url = URL.createObjectURL(blob)

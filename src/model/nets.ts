@@ -167,18 +167,37 @@ export function netKey(net: Net): string {
 }
 
 /**
- * The exported net list (Story 7.2): one net per line,
- * `Name: (x, y) (x, y) …` with every soldered pad of the net, sorted.
+ * Display labels for a net's connection points: a pad carrying a component
+ * pin is listed by its pin label (what `pinLabel` returns, e.g. "U0-1")
+ * instead of its coordinates; plain pads keep `(x, y)`. Via tips are never
+ * listed (they are routed-through, not soldered). Sorted and deduplicated —
+ * several pins on one pad each get their own label.
  */
-export function netListText(nets: Net[], nameOf: (net: Net) => string): string {
-  return nets
-    .map((n) => {
-      const points = n.pads
-        .filter((p) => !p.via)
-        .map((p) => `(${p.x}, ${p.y})`)
-        .sort()
-        .join(' ')
-      return `${nameOf(n)}: ${points}`.trimEnd()
-    })
-    .join('\n')
+export function netPointLabels(net: Net, pinLabel: (pin: NetPin) => string | null): string[] {
+  const pinsByPad = new Map<string, string[]>()
+  for (const p of net.pins) {
+    const label = pinLabel(p)
+    if (!label) continue
+    const key = padKey(p.x, p.y)
+    const list = pinsByPad.get(key)
+    if (list) list.push(label)
+    else pinsByPad.set(key, [label])
+  }
+  const labels: string[] = []
+  for (const pad of net.pads) {
+    if (pad.via) continue
+    const onPad = pinsByPad.get(padKey(pad.x, pad.y))
+    if (onPad && onPad.length > 0) labels.push(...onPad)
+    else labels.push(`(${pad.x}, ${pad.y})`)
+  }
+  return [...new Set(labels)].sort()
+}
+
+/**
+ * The exported net list (Story 7.2): one net per line, `Name: point point …`
+ * with the net's connection points (pin labels where there are pins, pad
+ * coordinates otherwise) in the given order.
+ */
+export function netListText(entries: Array<{ name: string; points: string[] }>): string {
+  return entries.map((e) => `${e.name}: ${e.points.join(' ')}`.trimEnd()).join('\n')
 }

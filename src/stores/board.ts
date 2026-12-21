@@ -26,6 +26,12 @@ export interface PlacedComponent {
   x: number
   y: number
   rotation: Rotation
+  /**
+   * Story 5.4: this instance's reference designator (U0, R1, …), assigned
+   * at placement. Empty for instances saved before designators existed;
+   * the board then falls back to showing the library name.
+   */
+  ref: string
 }
 
 export interface BoardState {
@@ -145,5 +151,6 @@ export function normalizePlaced(raw: unknown): PlacedComponent | null {
   const side: BoardSide = c.side === 'bottom' ? 'bottom' : 'top'
   const rot = Number(c.rotation)
   const rotation = (rot === 1 || rot === 2 || rot === 3 ? rot : 0) as Rotation
-  return { id: c.id, guid: c.guid, side, x: c.x, y: c.y, rotation }
+  const ref = typeof c.ref === 'string' ? c.ref : ''
+  return { id: c.id, guid: c.guid, side, x: c.x, y: c.y, rotation, ref }
 }

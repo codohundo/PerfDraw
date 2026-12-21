@@ -12,7 +12,7 @@ import {
 import { useWorkspaceStore } from '../stores/workspace'
 import { useUiStore } from '../stores/ui'
 import { DEFAULT_WIRE_BEND, type ManhattanBend } from '../model/wire'
-import type { Net } from '../model/nets'
+import { defaultRefPrefix, nextRef } from '../model/refprefix'
 
 /**
  * Dual-side board view (Story 3.1): top side left, bottom side right.
@@ -33,10 +33,6 @@ const library = useLibraryStore()
 const ui = useUiStore()
 const board = computed(() => workspace.activeDesign?.board ?? createDefaultBoard())
 const wires = computed(() => workspace.activeDesign?.wires ?? [])
-
-// Story 7.1: the hovered net, shared by both panes so the highlight shows
-// on the top AND the bottom side at once.
-const hoverNet = ref<Net | null>(null)
 
 // View state per design so switching tabs keeps each design's framing.
 const views = reactive<Record<number, View>>({})
@@ -60,7 +56,7 @@ watch(() => workspace.activeId, ensureView)
 watch(
   () => workspace.activeId,
   () => {
-    hoverNet.value = null
+    ui.setHoverNetKey(null)
   },
 )
 
@@ -199,6 +195,11 @@ function placeAt(side: 'top' | 'bottom', event: MouseEvent): void {
     x: spot.x - off.x,
     y: spot.y - off.y,
     rotation: ghostRot.value,
+    // Story 5.4: U0, U1, … — next free number for this part's prefix.
+    ref: nextRef(
+      design.board.components.map((c) => c.ref),
+      defaultRefPrefix(comp),
+    ),
   }
   // Story 3.3: keep it on the board, growing the board if needed.
   fitPlacement(design.board, placed, comp)
@@ -478,8 +479,7 @@ onBeforeUnmount(() => {
         :ghost-rotation="ghostRot"
         :wires="wires"
         :wire-preview="wirePreview"
-        :highlight="hoverNet"
-        @hover="hoverNet = $event"
+        :highlight-key="ui.hoverNetKey"
       />
     </div>
     <div
@@ -504,8 +504,7 @@ onBeforeUnmount(() => {
         :ghost-rotation="ghostRot"
         :wires="wires"
         :wire-preview="wirePreview"
-        :highlight="hoverNet"
-        @hover="hoverNet = $event"
+        :highlight-key="ui.hoverNetKey"
       />
     </div>
   </div>

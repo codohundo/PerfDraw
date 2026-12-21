@@ -74,6 +74,7 @@
       "name": "Pin",
       "description": "Single solder pin / junction post (no body)",
       "category": ["Discrete"],
+      "refPrefix": "TP",
       "deleted": false,
       "outline": [],
       "pins": [

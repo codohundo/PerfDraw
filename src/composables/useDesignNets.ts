@@ -1,6 +1,12 @@
 import { computed } from 'vue'
 import { placedGeometry } from '../stores/board'
-import { computeNets, netKey, type Net, type NetPin } from '../model/nets'
+import {
+  computeNets,
+  netKey,
+  netPointLabels,
+  type Net,
+  type NetPin,
+} from '../model/nets'
 import { useLibraryStore } from '../stores/library'
 import { useWorkspaceStore } from '../stores/workspace'
 
@@ -12,8 +18,13 @@ export interface NetRow {
   net: Net
   /** Stable identity used to key the user's custom name. */
   key: string
-  /** Custom name if given, otherwise the automatic "Net N". */
+  /** Custom name if given, otherwise the automatic one (Story 7.4). */
   name: string
+  /**
+   * Connection points for display/export: `<ref>-<pin>` for pads carrying a
+   * component pin, `(x, y)` for plain pads (Story 7.3 tweak).
+   */
+  points: string[]
 }
 
 export function useDesignNets() {
@@ -40,14 +51,42 @@ export function useDesignNets() {
     return design ? computeNets(design.wires, physicalPins.value) : []
   })
 
-  /** Nets with display names, in board order. */
+  /**
+   * Automatic net name (Story 7.4): a net that contains component pins is
+   * named after its first pin — `<ref>-<pinNumber>`, e.g. U0-1 — sorted by
+   * reference designator first, pin number second. Wire-only nets fall back
+   * to "Net N".
+   */
+  function autoName(net: Net, index: number, refOf: Map<string, string>): string {
+    if (net.pins.length > 0) {
+      const sorted = [...net.pins].sort((a, b) => {
+        const ra = refOf.get(a.componentId) ?? ''
+        const rb = refOf.get(b.componentId) ?? ''
+        return ra.localeCompare(rb, undefined, { numeric: true }) || a.pinNumber - b.pinNumber
+      })
+      const first = sorted[0]
+      const ref = refOf.get(first.componentId)
+      if (ref) return `${ref}-${first.pinNumber}`
+    }
+    return `Net ${index + 1}`
+  }
+
+  /** Nets with display names and point labels, in board order. */
   const rows = computed<NetRow[]>(() => {
     const design = workspace.activeDesign
     const names = design?.netNames ?? {}
+    const refOf = new Map((design?.board.components ?? []).map((c) => [c.id, c.ref]))
+    // A pin's label: its instance ref plus pin number (U0-1). Pins on
+    // instances saved before designators existed fall back to coordinates.
+    const pinLabel = (p: NetPin): string | null => {
+      const ref = refOf.get(p.componentId)
+      return ref ? `${ref}-${p.pinNumber}` : null
+    }
     return nets.value.map((net, i) => ({
       net,
       key: netKey(net),
-      name: names[netKey(net)] || `Net ${i + 1}`,
+      name: names[netKey(net)] || autoName(net, i, refOf),
+      points: netPointLabels(net, pinLabel),
     }))
   })
 

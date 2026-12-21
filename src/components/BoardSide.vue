@@ -14,8 +14,9 @@ import {
   type Wire,
   type WireRouting,
 } from '../model/wire'
-import { computeNets, type Net, type NetPin } from '../model/nets'
+import { computeNets, netKey, type Net, type NetPin } from '../model/nets'
 import { useLibraryStore } from '../stores/library'
+import { useUiStore } from '../stores/ui'
 
 /**
  * One side of the perfboard rendered as an SVG pad grid (Stories 3.1/3.2).
@@ -51,15 +52,14 @@ const props = defineProps<{
     bend: ManhattanBend
   } | null
   /**
-   * Story 7.1: the net to highlight, owned by the workspace so BOTH panes
-   * light up together. null clears the highlight.
+   * Story 7.1/7.3: the netKey to highlight, shared through the ui store so
+   * BOTH panes and the net list panel light up together. null clears it.
    */
-  highlight: Net | null
+  highlightKey: string | null
 }>()
 
-const emit = defineEmits<{ (e: 'hover', net: Net | null): void }>()
-
 const library = useLibraryStore()
+const ui = useUiStore()
 const mySide = props.mirror ? 'bottom' : 'top'
 
 const pads = computed(() => {
@@ -108,7 +108,9 @@ const drawn = computed<DrawnComponent[]>(() => {
         pad: `${p.x},${p.y}`,
       })),
       outline: geo.outline.map((p) => `${screenX(p.x)},${p.y}`).join(' '),
-      label: comp.name,
+      // Story 5.4: the instance's reference designator (U0, R1, …); older
+      // instances saved before designators existed fall back to the name.
+      label: placed.ref || comp.name,
       labelX: screenX(placed.x),
       labelY: placed.y - 0.7,
     })
@@ -228,28 +230,29 @@ const netOfWire = computed(() => {
   return m
 })
 
-// Hovering a wire or a pin lights up the whole net it belongs to; the
-// workspace mirrors the highlight into the other pane.
+// Hovering a wire or a pin lights up the whole net it belongs to; the key
+// is shared through the ui store, so the other pane and the net list panel
+// highlight together (Story 7.3 two-way sync).
 function hoverWire(id: string | null): void {
-  emit('hover', id ? netOfWire.value.get(id) ?? null : null)
+  const net = id ? netOfWire.value.get(id) ?? null : null
+  ui.setHoverNetKey(net ? netKey(net) : null)
 }
 
 function hoverPad(pad: string | null): void {
-  emit(
-    'hover',
-    pad
-      ? nets.value.find(
-            (n) =>
-              n.pins.some((p) => `${p.x},${p.y}` === pad) ||
-              n.pads.some((p) => !p.via && `${p.x},${p.y}` === pad),
-          ) ?? null
-      : null,
-  )
+  const net = pad
+    ? nets.value.find(
+          (n) =>
+            n.pins.some((p) => `${p.x},${p.y}` === pad) ||
+            n.pads.some((p) => !p.via && `${p.x},${p.y}` === pad),
+        ) ?? null
+    : null
+  ui.setHoverNetKey(net ? netKey(net) : null)
 }
 
 /** Screen-coordinate highlight bundle for the highlighted net. */
 const netHi = computed(() => {
-  const n = props.highlight
+  if (!props.highlightKey) return null
+  const n = nets.value.find((net) => netKey(net) === props.highlightKey)
   if (!n) return null
   return {
     wires: drawnWires.value.filter((w) => n.wireIds.includes(w.id)),

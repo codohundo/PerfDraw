@@ -1,13 +1,16 @@
 <script setup lang="ts">
 import { useDesignNets } from '../composables/useDesignNets'
+import { useUiStore } from '../stores/ui'
 
 /**
  * The net list panel (Story 7.3): every net of the active design with its
  * name. Names are user-editable (keyed by the net's soldered pads) and fall
- * back to an automatic "Net N". The panel is a review tool — it lists the
- * connections so they can be checked and named before exporting.
+ * back to an automatic name — pin nets default to `<ref>-<pin>`, e.g. U0-1.
+ * Hovering a row highlights that net on both board panes, and hovering a
+ * net on the board highlights its row here (shared hover key).
  */
 const { rows, setName } = useDesignNets()
+const ui = useUiStore()
 </script>
 
 <template>
@@ -22,7 +25,14 @@ const { rows, setName } = useDesignNets()
     </p>
 
     <ul v-else class="net-list">
-      <li v-for="row in rows" :key="row.key" class="net-row">
+      <li
+        v-for="row in rows"
+        :key="row.key"
+        class="net-row"
+        :class="{ active: ui.hoverNetKey === row.key }"
+        @mouseenter="ui.setHoverNetKey(row.key)"
+        @mouseleave="ui.setHoverNetKey(null)"
+      >
         <input
           class="net-name"
           :value="row.name"
@@ -31,13 +41,7 @@ const { rows, setName } = useDesignNets()
           @change="setName(row.key, ($event.target as HTMLInputElement).value.trim())"
         />
         <span class="net-points">
-          <template v-if="row.net.pads.filter((p) => !p.via).length">
-            {{ row.net.pads
-              .filter((p) => !p.via)
-              .map((p) => `(${p.x}, ${p.y})`)
-              .sort()
-              .join(' ') }}
-          </template>
+          <template v-if="row.points.length">{{ row.points.join(' ') }}</template>
           <template v-else>via-only run</template>
         </span>
       </li>
@@ -96,6 +100,14 @@ const { rows, setName } = useDesignNets()
   display: flex;
   flex-direction: column;
   gap: 2px;
+  padding: 4px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+}
+
+.net-row.active {
+  background: rgba(120, 150, 255, 0.18);
+  border-color: rgba(120, 150, 255, 0.5);
 }
 
 .net-name {

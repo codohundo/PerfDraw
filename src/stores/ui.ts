@@ -62,6 +62,14 @@ export const useUiStore = defineStore('ui', () => {
     netPanelOpen.value = !netPanelOpen.value
   }
 
+  // Story 7.3: which net is highlighted (netKey), shared by the board panes
+  // and the net list panel so hovering lights up both directions at once.
+  const hoverNetKey = ref<string | null>(null)
+
+  function setHoverNetKey(key: string | null): void {
+    hoverNetKey.value = key
+  }
+
   const stored = loadWireDefaults()
   const wireColor = ref<string>(stored.color)
   const wireSize = ref<WireSize>(stored.size)
@@ -102,6 +110,8 @@ export const useUiStore = defineStore('ui', () => {
     setActiveMenu,
     netPanelOpen,
     toggleNetPanel,
+    hoverNetKey,
+    setHoverNetKey,
     wireColor,
     wireSize,
     wireRouting,

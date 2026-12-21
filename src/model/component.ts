@@ -32,6 +32,11 @@ export interface LibraryComponent {
   /** Body outline as a polygon in pad coordinates. */
   outline: Point[]
   pins: Pin[]
+  /**
+   * Story 5.4: explicit reference-designator prefix override (e.g. "U").
+   * Empty/absent means the prefix is inferred from the name/category.
+   */
+  refPrefix: string
 }
 
 /** One library JSON file may contain several components. */
@@ -48,6 +53,8 @@ export interface LibraryFileComponent {
   deleted?: boolean
   outline?: Point[]
   pins?: Pin[]
+  /** Story 5.4: reference-designator prefix override, e.g. "U". */
+  refPrefix?: string
 }
 
 /**
@@ -84,5 +91,7 @@ export function normalizeComponent(raw: LibraryFileComponent): LibraryComponent 
     deleted: raw.deleted === true,
     outline: Array.isArray(raw.outline) ? raw.outline : [],
     pins: Array.isArray(raw.pins) ? raw.pins : [],
+    refPrefix:
+      typeof raw.refPrefix === 'string' ? raw.refPrefix.trim().toUpperCase() : '',
   }
 }
