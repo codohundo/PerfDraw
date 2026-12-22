@@ -423,6 +423,22 @@ selection, so that I can work with several items at once.
 As a user, I want pressing Delete to remove all currently selected wires, nets, and components, so
 that I can clean up the board quickly. (This action is undoable — see Story 2.2.)
 
+Implemented: Delete removes the pinned selection, in either board mode. A pinned wire goes, and so do
+the wiring pins the tool added at its soldered ends — a "Pin" instance is removed with the wire unless
+a remaining wire still ends on that pad (a via tip over a pin-carrying pad joins the pad's cluster, so
+it counts as still using the pin); real component pins are never touched. Nets become selectable for
+the first time: clicking a net list row pins/unpins that net (completing Story 8.3's "wire, net, or
+component"), highlighting it on both panes; Delete on a pinned net removes every wire of the net and
+drops its custom name. A pinned component is removed from the instance list, so it disappears from
+both panes at once — its wires stay for now (Story 8.6 removes them). Delete pressed inside a text
+field (a net name) edits text instead of deleting. Undo is not available yet: the history stack is
+Story 2.2, still to come, and deletes will flow through it then.
+
+Testing follow-up: the gold circle Story 6.5 draws at a soldered wire end now only appears on pads
+that actually carry a component pin. Deleting a pin instance used to leave that circle behind — the
+wire stays soldered to the pinless pad until Story 8.6 — a gold pin with no pin behind it. A pinless
+soldered end is a bare joint: the net list shows the red X, and the board now shows no circle either.
+
 **Story 8.6 — Deleting a component removes it from both sides**
 As a user, I want that deleting a component removes it from both sides of the board (its package
 footprint on the opposite side goes too), and any wires connected to its pins are removed as well

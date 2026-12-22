@@ -202,8 +202,23 @@ interface JointPin {
  * soldered pins (net junctions), not wire-coloured decoration. Story 6.6: a
  * via (right-clicked) end is just a corner in the wire, so only joints are
  * collected here.
+ *
+ * Epic 8 follow-up (Story 8.5 testing): only joints on pads that actually
+ * carry a component pin are drawn. Epic 8's wiring pins make that the normal
+ * case, but deleting a pin instance leaves its wires soldered to a now-pinless
+ * pad (Story 8.6 removes them); drawing the circle there kept a gold pin on
+ * the board with no pin behind it. A pinless soldered end is a bare joint —
+ * the net list shows it as a red X — so the board shows no circle either.
  */
 const jointPins = computed<JointPin[]>(() => {
+  const pinPads = new Set<string>()
+  for (const placed of props.components) {
+    const comp = library.components.find((c) => c.guid === placed.guid)
+    if (!comp) continue
+    for (const p of placedGeometry(comp, placed).pins) {
+      pinPads.add(`${p.x},${p.y}`)
+    }
+  }
   const joints = new Map<string, JointPin>()
   for (const w of props.wires) {
     const ends: Array<[number, number, boolean | undefined]> = [
@@ -213,6 +228,7 @@ const jointPins = computed<JointPin[]>(() => {
     for (const [x, y, via] of ends) {
       if (via) continue
       const key = `${x},${y}`
+      if (!pinPads.has(key)) continue
       if (!joints.has(key)) joints.set(key, { key, x: screenX(x), y })
     }
   }
@@ -316,10 +332,15 @@ function onCompMouseDown(id: string, event: MouseEvent): void {
   ui.togglePinned({ kind: 'component', id })
 }
 
-/** Epic 8: a pinned wire keeps its whole net highlighted (Story 8.3). */
+/**
+ * Epic 8: a pinned wire keeps its whole net highlighted (Story 8.3); a net
+ * pinned from its net-list row highlights itself (Story 8.5).
+ */
 const pinnedNetKey = computed(() => {
   const p = ui.pinned
-  if (!p || p.kind !== 'wire') return null
+  if (!p) return null
+  if (p.kind === 'net') return p.id
+  if (p.kind !== 'wire') return null
   const net = nets.value.find((n) => n.wireIds.includes(p.id))
   return net ? netKey(net) : null
 })

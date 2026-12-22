@@ -15,6 +15,7 @@ import { useUiStore } from '../stores/ui'
 import { DEFAULT_WIRE_BEND, wirePath, type ManhattanBend } from '../model/wire'
 import { defaultRefPrefix, nextRef } from '../model/refprefix'
 import { isPinPart } from '../model/component'
+import { useDesignEdits } from '../composables/useDesignEdits'
 
 /**
  * Dual-side board view (Story 3.1): top side left, bottom side right.
@@ -33,6 +34,8 @@ interface View {
 const workspace = useWorkspaceStore()
 const library = useLibraryStore()
 const ui = useUiStore()
+// Story 8.5: Delete removes the pinned selection.
+const { deletePinned } = useDesignEdits()
 const board = computed(() => workspace.activeDesign?.board ?? createDefaultBoard())
 const wires = computed(() => workspace.activeDesign?.wires ?? [])
 
@@ -115,8 +118,9 @@ onBeforeUnmount(() => {
 
 /**
  * Epic 8: track whether Shift is held (so hover highlighting can flip while
- * the key is pressed) and let Escape leave wire mode. Shift key events only
- * update the held flag; other keys fall through to the Escape handling.
+ * the key is pressed), let Escape leave wire mode, and let Delete remove the
+ * pinned selection (Story 8.5). Shift key events only update the held flag;
+ * other keys fall through to the Escape/Delete handling.
  */
 function onKey(event: KeyboardEvent): void {
   if (event.key === 'Shift') {
@@ -127,6 +131,13 @@ function onKey(event: KeyboardEvent): void {
   // mode switch a second time (the first press may already have cancelled
   // the placement/chain, making the release look like a bare mode switch).
   if (event.key === 'Escape' && event.type === 'keydown') onEscape(event)
+  // Story 8.5: Delete removes the pinned wire, net, or component. Text fields
+  // (net names) keep the key for themselves while focused.
+  if (event.key === 'Delete' && event.type === 'keydown') {
+    const t = event.target as HTMLElement | null
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return
+    deletePinned()
+  }
 }
 
 function onBlur(): void {

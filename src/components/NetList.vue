@@ -11,15 +11,22 @@ import { useUiStore } from '../stores/ui'
  * red X for bare joints; mid-span pins split a wire into two pairs and via
  * corners where the wire keeps going are not shown (electrical junctions
  * only). Hovering a row highlights that net on both board panes, and hovering
- * a net on the board highlights its row here.
+ * a net on the board highlights its row here. Clicking a row pins/unpins the
+ * net (Story 8.5): the pin highlights it on the board and makes it the Delete
+ * key's target — the whole net goes with one press.
  */
 const { rows, setName } = useDesignNets()
 const ui = useUiStore()
 
-/** Epic 8 (Story 8.3): a pinned wire keeps its net's row highlighted. */
+/**
+ * Epic 8 (Story 8.3): a pinned wire keeps its net's row highlighted; a net
+ * pinned from its own row (Story 8.5) highlights itself.
+ */
 const pinnedNetKey = computed(() => {
   const p = ui.pinned
-  if (!p || p.kind !== 'wire') return null
+  if (!p) return null
+  if (p.kind === 'net') return p.id
+  if (p.kind !== 'wire') return null
   const row = rows.value.find((r) => r.net.wireIds.includes(p.id))
   return row ? row.key : null
 })
@@ -44,12 +51,14 @@ const pinnedNetKey = computed(() => {
         :class="{ active: ui.hoverNetKey === row.key || pinnedNetKey === row.key }"
         @mouseenter="ui.setHoverNetKey(row.key)"
         @mouseleave="ui.setHoverNetKey(null)"
+        @click="ui.togglePinned({ kind: 'net', id: row.key })"
       >
         <input
           class="net-name"
           :value="row.name"
           spellcheck="false"
           aria-label="Net name"
+          @click.stop
           @change="setName(row.key, ($event.target as HTMLInputElement).value.trim())"
         />
         <span class="net-points">
@@ -121,6 +130,7 @@ const pinnedNetKey = computed(() => {
   padding: 4px;
   border-radius: 5px;
   border: 1px solid transparent;
+  cursor: pointer;
 }
 
 .net-row.active {

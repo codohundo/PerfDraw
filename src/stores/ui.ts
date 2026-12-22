@@ -73,9 +73,13 @@ function loadSettings(): StoredSettings {
   }
 }
 
-/** What is selected/pinned on the board (Epic 8, Story 8.3). */
+/**
+ * What is selected/pinned on the board (Epic 8, Story 8.3). A net pin's id
+ * is the net's stable key (netKey); nets are pinned from the net list rows
+ * (Story 8.5 needs nets to be selectable so Delete can remove one).
+ */
 export interface BoardSelection {
-  kind: 'wire' | 'component'
+  kind: 'wire' | 'component' | 'net'
   id: string
 }
 
