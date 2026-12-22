@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import NetList from './NetList.vue'
+import { useHistoryStore } from '../stores/history'
 import { useUiStore } from '../stores/ui'
 import { useWorkspaceStore } from '../stores/workspace'
 import { WIRE_PALETTE, type ManhattanBend, type WireRouting, type WireSize } from '../model/wire'
@@ -95,14 +96,19 @@ function inches(pads: number): string {
 /** Story 9.4: apply a typed board dimension; refuse nonsense by snapping back. */
 function onSizeChange(which: 'width' | 'height', event: Event): void {
   const b = board.value
-  if (!b) return
+  const design = workspace.activeDesign
+  if (!b || !design) return
   const input = event.target as HTMLInputElement
   const n = Math.round(Number(input.value))
   if (!Number.isFinite(n) || n < MIN_BOARD) {
     input.value = String(b[which])
     return
   }
-  b[which] = Math.min(MAX_BOARD, n)
+  const next = Math.min(MAX_BOARD, n)
+  // Story 2.2: a resize that changes nothing records nothing; a real one is
+  // a single undo entry.
+  if (next !== b[which]) useHistoryStore().record(design)
+  b[which] = next
   input.value = String(b[which])
 }
 

@@ -138,10 +138,25 @@ As a user, I want the application to persist the current layout(s) and the in-me
 the browser's localStorage, so that I don't lose work if I close the tab or refresh, without
 needing a backend.
 
-**Story 2.2 — Undo / redo** (not implemented)
+**Story 2.2 — Undo / redo** (implemented)
 As a user, I want to undo and redo any changes made in the current session, so that I can recover
 from mistakes. The undo/redo history covers all editing actions; making any new edit after an
 undo clears the redo buffer. History is session-only (not persisted with the layout).
+
+Implemented: **Ctrl+Z** undoes and **Ctrl+Shift+Z / Ctrl+Y** redoes (also on Cmd for Mac
+keyboards), while a text field is focused the keys stay the browser's — native text undo in the
+net-name box. History is snapshot-based and session-only: every edit records a full JSON copy of
+the design's content (board, wires, net names) just before the mutation, kept per design in a
+history store; undo swaps in the previous snapshot and pushes the current state onto the redo
+buffer, and any new edit clears redo. Covered edits: placing a component (a refused click records
+nothing), each committed wire segment, tapping into a wire (solder/split/unsolder), deleting a
+wire/net/component, moving a component, re-routing a wire endpoint or bend, renaming a net, and
+changing the board size — each as one entry. Drags record their snapshot lazily at the first real
+move (past the click/no-move threshold), so a press that only pins records nothing and an
+Escape-cancelled drag has its entry discarded. Closing a design tab or loading a layout file
+forgets history that no longer matches the screen. The store is deliberately a small
+`record()`/`undo()`/`redo()` seam so the git-like version-history backend (Future Ideas) can
+replace storage without touching a call site.
 
 ### Epic 3 — Board Display
 
@@ -707,3 +722,11 @@ library and the top menu bar.
 - Multiple library folders / custom user libraries — v1 uses a single library folder.
 - Net labels drawn directly on the board (naming happens in the net list panel, Story 7.3).
 - Backend persistence / multi-user collaboration.
+- **Version history — a git-like store for designs.** Story 2.2's undo is a session-only
+  snapshot stack behind a small `record()`/`undo()`/`redo()` seam; the natural upgrade is to
+  make every edit an immutable commit (full design snapshot + `{ id, parentId, timestamp }`, a
+  linear parent chain per design) persisted in IndexedDB — localStorage is too small and
+  synchronous. Undo/redo then become pointer navigation along the chain, so history survives
+  sessions and any old version can be loaded; a History panel would show the log and restore a
+  version by checking it out as a new commit on top (revert semantics — no branches or merges).
+  Skip-commit-if-unchanged keeps storage small without content-addressed dedup.

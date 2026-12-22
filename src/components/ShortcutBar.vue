@@ -21,6 +21,7 @@ const items = computed(() => [
   { keys: 'Wheel', label: 'Zoom' },
   { keys: 'Esc', label: 'Cancel / leave wire mode' },
   { keys: 'Shift+hover', label: 'Highlight scope' },
+  { keys: 'Ctrl+Z / Ctrl+Y', label: 'Undo / redo' },
 ])
 </script>
 

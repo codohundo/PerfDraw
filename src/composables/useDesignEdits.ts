@@ -2,6 +2,7 @@ import { computed } from 'vue'
 import { isPinPart } from '../model/component'
 import { placedGeometry } from '../stores/board'
 import { useLibraryStore } from '../stores/library'
+import { useHistoryStore } from '../stores/history'
 import { useUiStore } from '../stores/ui'
 import { useWorkspaceStore } from '../stores/workspace'
 import type { Wire } from '../model/wire'
@@ -18,12 +19,14 @@ import { useDesignNets } from './useDesignNets'
  * Real component pins are never touched — they belong to their component —
  * but Story 8.6 removes the wires soldered to a deleted component's pins.
  *
- * Undo is not wired up yet: the history stack is Story 2.2, still to come.
+ * Story 2.2: every delete records one pre-edit snapshot, so a single
+ * Ctrl+Z brings the selection (and everything it took with it) back.
  */
 export function useDesignEdits() {
   const workspace = useWorkspaceStore()
   const library = useLibraryStore()
   const ui = useUiStore()
+  const history = useHistoryStore()
   const { rows } = useDesignNets()
 
   /** Instance ids whose library part is a wiring-tool "Pin" part. */
@@ -83,6 +86,7 @@ export function useDesignEdits() {
     if (!sel || !design) return false
     if (sel.kind === 'wire') {
       if (!design.wires.some((w) => w.id === sel.id)) return false
+      history.record(design)
       deleteWires(new Set([sel.id]))
       ui.setPinned(null)
       return true
@@ -90,6 +94,7 @@ export function useDesignEdits() {
     if (sel.kind === 'net') {
       const row = rows.value.find((r) => r.key === sel.id)
       if (!row) return false
+      history.record(design)
       deleteWires(new Set(row.net.wireIds))
       delete design.netNames[sel.id]
       ui.setPinned(null)
@@ -118,6 +123,7 @@ export function useDesignEdits() {
         if (startSoldered || endSoldered) doomed.add(w.id)
       }
     }
+    history.record(design)
     design.board.components.splice(index, 1)
     deleteWires(doomed)
     const live = new Set(rows.value.map((r) => r.key))

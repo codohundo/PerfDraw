@@ -10,6 +10,7 @@ import {
   type NetSegment,
 } from '../model/nets'
 import { isPinPart } from '../model/component'
+import { useHistoryStore } from '../stores/history'
 import { useLibraryStore } from '../stores/library'
 import { useWorkspaceStore } from '../stores/workspace'
 
@@ -137,6 +138,12 @@ export function useDesignNets() {
   function setName(key: string, name: string): void {
     const design = workspace.activeDesign
     if (!design) return
+    // Story 2.2: a rename that changes nothing records nothing; a real one
+    // is a single undo entry.
+    const before = design.netNames[key]
+    const after = name || undefined
+    if (before === after) return
+    useHistoryStore().record(design)
     if (name) design.netNames[key] = name
     else delete design.netNames[key]
   }

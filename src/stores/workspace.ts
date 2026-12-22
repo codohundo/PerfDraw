@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { createDefaultBoard, type BoardState } from './board'
+import { useHistoryStore } from './history'
 import type { Wire } from '../model/wire'
 import { parseLayoutFile, serializeDesigns, type LayoutFile } from '../model/layout'
 
@@ -56,6 +57,8 @@ export const useWorkspaceStore = defineStore('workspace', {
     closeDesign(id: number): void {
       const index = this.designs.findIndex((d) => d.id === id)
       if (index === -1) return
+      // Story 2.2: the closed design's session history goes with it.
+      useHistoryStore().forget(id)
       this.designs.splice(index, 1)
 
       if (this.activeId !== id) return
@@ -98,6 +101,9 @@ export const useWorkspaceStore = defineStore('workspace', {
      */
     loadLayout(text: string): void {
       const file = parseLayoutFile(text)
+      // Story 2.2: a loaded layout replaces every design, so the session's
+      // undo history no longer describes what is on screen — forget it.
+      useHistoryStore().clearAll()
       this.designs = file.designs.map((d, i) => ({
         id: i + 1,
         title: d.title,

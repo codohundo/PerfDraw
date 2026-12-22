@@ -24,6 +24,7 @@ import {
 import { defaultRefPrefix, nextRef } from '../model/refprefix'
 import { isPinPart } from '../model/component'
 import { useDesignEdits } from '../composables/useDesignEdits'
+import { useHistoryStore } from '../stores/history'
 
 /**
  * Dual-side board view (Story 3.1): top side left, bottom side right.
@@ -44,6 +45,8 @@ const library = useLibraryStore()
 const ui = useUiStore()
 // Story 8.5: Delete removes the pinned selection.
 const { deletePinned } = useDesignEdits()
+// Story 2.2: every edit records a pre-edit snapshot; Ctrl+Z/Ctrl+Y step back/forward.
+const history = useHistoryStore()
 const board = computed(() => workspace.activeDesign?.board ?? createDefaultBoard())
 const wires = computed(() => workspace.activeDesign?.wires ?? [])
 
@@ -135,6 +138,28 @@ function onKey(event: KeyboardEvent): void {
     ui.setShiftHeld(event.type === 'keydown')
     return
   }
+  // Story 2.2: Ctrl/Cmd+Z undoes, Ctrl/Cmd+Shift+Z and Ctrl/Cmd+Y redo.
+  // Text fields keep the keys for native text undo, and a drag owns its
+  // snapshot discipline, so undo waits for it to finish.
+  if (
+    event.type === 'keydown' &&
+    (event.ctrlKey || event.metaKey) &&
+    !inTextField(event) &&
+    !nodeDrag &&
+    !compDrag
+  ) {
+    const k = event.key.toLowerCase()
+    if (k === 'z') {
+      event.preventDefault()
+      stepHistory(event.shiftKey ? 'redo' : 'undo')
+      return
+    }
+    if (k === 'y') {
+      event.preventDefault()
+      stepHistory('redo')
+      return
+    }
+  }
   // Story 8.8: Escape during a node drag cancels it — the wire returns to
   // its original shape — and the drag consumes the key.
   if (nodeDrag && event.key === 'Escape' && event.type === 'keydown') {
@@ -200,6 +225,18 @@ function onKey(event: KeyboardEvent): void {
 
 // Story 6.7: number key → wire size, indexed by the digit's value.
 const SIZE_KEYS: WireSize[] = ['tiny', 'small', 'medium', 'large']
+
+/** Story 2.2: apply one undo/redo step to the active design, if possible. */
+function stepHistory(step: 'undo' | 'redo'): void {
+  const design = workspace.activeDesign
+  if (!design) return
+  const ok = step === 'undo' ? history.undo(design) : history.redo(design)
+  if (!ok) return
+  // The restored design may not contain what was pinned or hovered.
+  ui.setPinned(null)
+  ui.setHoverNetKey(null)
+  ui.setHoverWireId(null)
+}
 
 /** Story 1.3: is the key event aimed at a text field (net names, inputs)? */
 function inTextField(event: KeyboardEvent): boolean {
@@ -345,6 +382,8 @@ function placeAt(side: 'top' | 'bottom', event: MouseEvent): void {
   for (const p of geo.pins) {
     if (padHasPin(design.board.components, p.x, p.y)) return
   }
+  // Story 2.2: one undo entry per placement (refused clicks record nothing).
+  history.record(design)
   // Story 3.3: keep it on the board, growing the board if needed.
   fitPlacement(design.board, placed, comp)
   design.board.components.push(placed)
@@ -487,6 +526,9 @@ function ensureWirePin(x: number, y: number, side: 'top' | 'bottom'): void {
 function commitSegment(to: GhostSpot, via: boolean): void {
   const from = wireFrom.value
   if (!from) return
+  // Story 2.2: one undo entry per committed segment (undo removes the whole
+  // segment, pins the click named, and restores the chain state).
+  if (workspace.activeDesign) history.record(workspace.activeDesign)
   workspace.activeDesign?.wires.push({
     id: crypto.randomUUID(),
     side: from.side,
@@ -556,6 +598,9 @@ function onWirePress(wireId: string, side: 'top' | 'bottom', event: MouseEvent):
   if (!design) return
   const w = design.wires.find((wire) => wire.id === wireId)
   if (!w) return
+  // Story 2.2: a tap solders, splits or unsolders — every path here mutates,
+  // so one undo entry covers the whole tap.
+  history.record(design)
   const p = pointFromEvent(side, event)
   const pts = wirePoints(w)
   const idx = design.wires.indexOf(w)
@@ -797,6 +842,8 @@ interface NodeDrag {
   /** The wire's geometry when the press started, for Escape to restore. */
   orig: { x1: number; y1: number; x2: number; y2: number; mid?: { x: number; y: number } }
   moved: boolean
+  /** Story 2.2: the drag's undo entry was recorded before its first mutation. */
+  recorded: boolean
   startX: number
   startY: number
 }
@@ -821,6 +868,7 @@ function onNodeDrag(wireId: string, kind: 'start' | 'end' | 'bend', event: Mouse
       ...(w.mid ? { mid: { x: w.mid.x, y: w.mid.y } } : {}),
     },
     moved: false,
+    recorded: false,
     startX: event.clientX,
     startY: event.clientY,
   }
@@ -857,6 +905,12 @@ function onNodeDragMove(event: MouseEvent): void {
   if (!design || !w) return
   const side = paneUnder(event.clientX, event.clientY)
   if (!side) return // over the toolbar or menus: hold the last position
+  // Story 2.2: one snapshot before the drag's first mutation — clicks that
+  // never move, and drags that end over the toolbar, record nothing.
+  if (!nd.recorded) {
+    history.record(design)
+    nd.recorded = true
+  }
   const spot = pointFromEvent(side, event)
   // The moved point keeps its kind: an end stays via/joint (its flags are
   // untouched), a bend becomes an explicit bend point at the new pad.
@@ -894,6 +948,8 @@ function cancelNodeDrag(): void {
   window.removeEventListener('mousemove', onNodeDragMove)
   window.removeEventListener('mouseup', onNodeDragUp)
   if (!finished) return
+  // Story 2.2: a cancelled re-route is not an edit — forget its snapshot.
+  if (finished.recorded && workspace.activeDesign) history.discardLast(workspace.activeDesign)
   const w = workspace.activeDesign?.wires.find((wire) => wire.id === finished.wireId)
   if (!w) return
   w.x1 = finished.orig.x1
@@ -914,6 +970,8 @@ interface CompDrag {
   offX: number
   offY: number
   moved: boolean
+  /** Story 2.2: the drag's undo entry was recorded before its first mutation. */
+  recorded: boolean
   startX: number
   startY: number
 }
@@ -932,6 +990,7 @@ function onCompDrag(id: string, event: MouseEvent): void {
     offX: spot.x - placed.x,
     offY: spot.y - placed.y,
     moved: false,
+    recorded: false,
     startX: event.clientX,
     startY: event.clientY,
   }
@@ -954,10 +1013,17 @@ function onCompDragMove(event: MouseEvent): void {
     if (dx * dx + dy * dy < NODE_DRAG_SLOP_PX * NODE_DRAG_SLOP_PX) return
     cd.moved = true
   }
-  const placed = workspace.activeDesign?.board.components.find((c) => c.id === cd.id)
-  if (!placed) return
+  const design = workspace.activeDesign
+  const placed = design?.board.components.find((c) => c.id === cd.id)
+  if (!design || !placed) return
   const side = paneUnder(event.clientX, event.clientY)
   if (!side) return // over the toolbar or menus: hold the last position
+  // Story 2.2: one snapshot before the drag's first mutation — a click that
+  // never moves, and a drag that ends over the toolbar, record nothing.
+  if (!cd.recorded) {
+    history.record(design)
+    cd.recorded = true
+  }
   const spot = pointFromEvent(side, event)
   placed.x = spot.x - cd.offX
   placed.y = spot.y - cd.offY
@@ -1024,6 +1090,8 @@ function cancelCompDrag(): void {
   const cd = compDrag
   if (!cd) return
   endCompDrag()
+  // Story 2.2: a cancelled move is not an edit — forget its snapshot.
+  if (cd.recorded && workspace.activeDesign) history.discardLast(workspace.activeDesign)
   const placed = workspace.activeDesign?.board.components.find((c) => c.id === cd.id)
   if (!placed) return
   placed.x = cd.orig.x
