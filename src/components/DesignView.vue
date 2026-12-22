@@ -1,20 +1,18 @@
 <script setup lang="ts">
 import BoardWorkspace from './BoardWorkspace.vue'
-import NetPanel from './NetPanel.vue'
-import WireSettingsBar from './WireSettingsBar.vue'
+import Toolbar from './Toolbar.vue'
 import { useWorkspaceStore } from '../stores/workspace'
-import { useUiStore } from '../stores/ui'
 
 const workspace = useWorkspaceStore()
-const ui = useUiStore()
 </script>
 
 <template>
   <template v-if="workspace.activeDesign">
-    <WireSettingsBar />
+    <!-- Story 9.1: the toolbar owns the left edge of the working area, with
+         the board panes to its right; the net list lives in the toolbar. -->
     <div class="design-body">
+      <Toolbar />
       <BoardWorkspace />
-      <NetPanel v-if="ui.netPanelOpen" />
     </div>
   </template>
 

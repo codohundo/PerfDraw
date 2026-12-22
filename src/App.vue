@@ -2,7 +2,6 @@
 import { onMounted } from 'vue'
 import FileMenu from './components/FileMenu.vue'
 import MenuBar from './components/MenuBar.vue'
-import SettingsMenu from './components/SettingsMenu.vue'
 import TabBar from './components/TabBar.vue'
 import DesignView from './components/DesignView.vue'
 import { useLibraryStore } from './stores/library'
@@ -35,7 +34,6 @@ onMounted(() => {
 <template>
   <div class="app">
     <header class="app-bar">
-      <SettingsMenu />
       <FileMenu />
       <MenuBar />
       <div v-if="library.pendingComponent" class="pending">

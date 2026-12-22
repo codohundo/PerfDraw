@@ -55,14 +55,14 @@ standard 0.1" perfboard grid for the first version.
 
 The board defaults to 27 pads tall by 36 pads wide and automatically expands when a component is
 placed partially or completely off the edge. The view can be zoomed in and out with the mouse
-wheel. A toolbar on the left edge holds the tools at the top (select, wire, settings) with the
-active tool's settings below. Items can be selected and highlighted with the mouse (hover,
-shift-hover for whole nets, click to pin a highlight, Ctrl+click to add to the selection), and
+wheel. A toolbar on the left edge holds the tools at the top (select, wire, nets, settings) with
+the active tool's settings or lists below. Items can be selected and highlighted with the mouse
+(hover, shift-hover for whole nets, click to pin a highlight, Ctrl+click to add to the selection), and
 Delete removes everything selected. Undo/redo covers any change made in the current session;
 making an edit clears the redo buffer.
 
-The application tracks nets (groups of points connected by wires), lists them in a side panel
-where they can be named, and exports the net list as a plain text list of nets. Layouts are saved
+The application tracks nets (groups of points connected by wires), lists them in the toolbar's
+net list where they can be named, and exports the net list as a plain text list of nets. Layouts are saved
 and loaded as JSON documents, and both layouts and the library are auto-persisted in the
 browser's localStorage.
 
@@ -245,7 +245,7 @@ the cursor snapped to pad centres, and a second click commits the segment. Place
 committed segment immediately starts the next wire from that point, so a run of clicks draws a
 connected polyline. Clicking the segment's own start point cancels that segment; Escape cancels
 the current (uncommitted) segment only — segments already drawn stay. New wires use the colour,
-size, and routing picked in the wire settings bar (Stories 6.2/6.3).
+size, and routing picked in the left toolbar's wire tool settings (Stories 6.2/6.3, 9.1).
 
 Implemented (Epic 8 addition): in wire mode, clicking an existing wire taps into it — the click
 solders the closest point on the wire's path and the new chain starts from it. A mid-span tap
@@ -259,8 +259,9 @@ strip several times wider than the visible stroke, so a near-miss click still co
 **Story 6.2 — Point-to-point and Manhattan routing**
 As a user, I want to choose between point-to-point (straight) and Manhattan (orthogonal) routing
 for wires, so that I can draw wires that suit the layout style. Routing is a per-wire property
-chosen in the wire settings bar above the board; Manhattan wires are drawn as edges only (stroke,
-no fill), and the rubber-band preview shows the routing the new wire will take. While drawing a
+chosen in the left toolbar's wire tool settings (Story 9.1); Manhattan wires are drawn as edges
+only (stroke, no fill), and the rubber-band preview shows the routing the new wire will take.
+While drawing a
 Manhattan wire, Shift + mouse wheel toggles which leg comes first — horizontal-then-vertical
 (the default) or vertical-then-horizontal — and each drawn wire stores the bend it was drawn with.
 Wires saved before routing existed load as straight; wires saved before the bend existed load as
@@ -273,9 +274,9 @@ visually distinguish different signals (power, ground, etc.) at a glance.
 
 Suggested 16-color palette: black, white, red, orange, yellow, lime, green, teal, cyan, blue,
 navy, purple, magenta, pink, brown, gray.
-The palette and the four sizes are pickable in the wire settings bar; the picks are tool
-preferences (persisted across sessions and designs) applied to newly drawn wires. Per-wire
-overrides arrive with selection in Epic 8.
+The palette and the four sizes are pickable in the left toolbar's wire tool settings (Story
+9.1); the picks are tool preferences (persisted across sessions and designs) applied to newly
+drawn wires. Per-wire overrides arrive with selection in Epic 8.
 
 **Story 6.4 — One side per wire**
 As a user, I want each wire confined to a single side of the board, so that the drawing reflects
@@ -348,14 +349,15 @@ Names persist with the design (layout file + localStorage).
 As a user, I want a side panel listing all nets, where each net's name is shown and can be
 edited, so that I can review and name the connections without hunting around the board.
 
-Implemented: a "Nets" toggle on the wire tool bar opens a right-hand panel listing every net of
-the active design with an editable name (blank falls back to the automatic name, Story 7.4) and
-its connection points — pin labels (`U0-1`) where a component pin sits, pad coordinates
-otherwise. Panel and export share one net computation (`useDesignNets`), so they can never
-disagree.
+Implemented: the "Nets" button on the left toolbar (Story 9.1) shows the net list in the
+toolbar's list area below the tools, listing every net of the active design with an editable name
+(blank falls back to the automatic name, Story 7.4) and its connection points — pin labels
+(`U0-1`) where a component pin sits, pad coordinates otherwise. The list and the export share one
+net computation (`useDesignNets`), so they can never disagree. (The list used to be a right-hand
+panel beside the board; it moved into the toolbar.)
 
 Highlighting is two-way: hovering a net row lights up that net on both board panes, and hovering
-a wire, connection pin, or component pin on the board highlights its row in the panel. The
+a wire, connection pin, or component pin on the board highlights its row in the list. The
 shared state is the net's key in the ui store, so every view resolves the same net independently.
 
 **Story 7.4 — Default net names from pins**
@@ -377,12 +379,12 @@ As a user, I want that when I hover over a wire it highlights — the whole net 
 under the cursor, my choice — so that I can instantly see what is under my cursor and where it
 connects. The highlight reverts when I move the mouse away.
 
-Implemented: the PerfDraw label is a settings menu; its first entry, "Shift to highlight", flips
-what a plain hover shows. Toggling any entry closes the menu — one toggle is one action, with no
-manual dismiss needed. Unchecked (the default) a plain hover highlights the whole net; checked
-it highlights just the wire segment under the cursor (the wire plus its two endpoint pads).
-Hovering a pad or pin always shows the whole net — a pad has no single segment. The highlight
-appears on both panes at once and syncs with the net list panel (Story 7.3).
+Implemented: the "Shift to highlight" checkbox in the toolbar's settings section (Story 9.1 —
+this preference used to live in a PerfDraw menu, which is gone) flips what a plain hover shows.
+Unchecked (the default) a plain hover highlights the whole net; checked it highlights just the
+wire segment under the cursor (the wire plus its two endpoint pads). Hovering a pad or pin always
+shows the whole net — a pad has no single segment. The highlight appears on both panes at once
+and syncs with the net list (Story 7.3).
 
 **Story 8.2 — Shift flips the hover scope**
 As a user, I want that holding Shift while hovering flips between highlighting the whole net and
@@ -399,10 +401,9 @@ should keep it highlighted even after I move the mouse away, and clicking someth
 return the previous item to normal and highlight the new one, so that I can keep track of what I
 am working on.
 
-Implemented: the "Wire" label in the settings bar is the mode button — clicking it switches
-between wire mode and select mode (the button shows the active mode), and Escape, when it has
-nothing else to cancel, also returns to select mode. Switching to select mode ends a half-drawn
-chain. In select mode, clicking a wire pins its whole net highlighted (the net list row stays
+Implemented: the left toolbar's Select and Wire tool buttons (Story 9.1) switch between wire
+mode and select mode (the active tool stays lit), and Escape, when it has nothing else to
+cancel, also returns to select mode. Switching to select mode ends a half-drawn chain. In select mode, clicking a wire pins its whole net highlighted (the net list row stays
 highlighted too), and clicking a component pins rings on its pins; clicking the same item again
 unpins it, clicking another item swaps the pin, and clicking empty board or a pad clears it.
 In wire mode, clicks behave as before (Story 6.1, including tap-in).
@@ -430,18 +431,46 @@ As a user, I want a toolbar on the left edge of the window with the tools at the
 settings for the active tool at the bottom, so that tool switching and configuration are always
 within reach.
 
+Implemented: the left toolbar is a vertical column on the left edge of the working area (left of
+both board panes, full height from under the tab bar to the window bottom). At the top sit four
+tool buttons in a single full-width column — Select, Wire, Nets and Settings — which light
+exclusively: picking one clears the others. Below the tools, a list area shows one section at a time: the wire tool's
+properties (routing, size, colour; Select has none), the net list (Story 7.3), or the settings
+section (board size, Story 9.4, plus app preferences like "Shift to highlight", Story 8.1).
+Opening Nets or Settings also bumps out of wire mode, so board clicks while a list is open don't
+draw wires. The former horizontal settings bar and its mode-toggle button
+are gone — mode switching is the Select/Wire tool buttons (Story 8.3).
+
 **Story 9.2 — Select tool**
 As a user, I want a select tool used for selecting and moving drawn items (it has no settings), so
 that I can manipulate the board contents directly.
+
+Implemented: the Select tool activates select mode (Story 8.3) — clicks pin the highlight of
+wires, nets and components, and the tool has no settings. Moving drawn items is not implemented
+yet; it arrives with the remaining Epic 8 work (multi-select, Story 8.4, and deletion, Stories
+8.5/8.6).
 
 **Story 9.3 — Wire tool**
 As a user, I want a wire tool for adding wires between pads and pins, whose settings let me pick
 the wire color from the palette (Story 6.3) and the wire size (tiny, small, medium, large), so
 that new wires are drawn with exactly the look I want.
 
+Implemented: the Wire tool activates wire mode; its settings — routing style (straight /
+Manhattan), size (tiny/small/medium/large) and the 16-colour palette — sit in the toolbar's list
+area below the tools and apply to newly drawn wires (Stories 6.2/6.3). The picks persist across
+sessions and designs, as before.
+
 **Story 9.4 — Settings tool**
 As a user, I want a settings tool that lets me set the current board size, so that I can adjust
 the board dimensions explicitly.
+
+Implemented: the Settings button shows the settings section in the list area: width/height inputs
+in pads (1–250 per side — the pad grid draws one element per pad, so enormous boards would
+crawl), with an inch read-out alongside (0.1" pitch), plus the app preferences ("Shift to
+highlight", Story 8.1 — the PerfDraw menu that used to hold them is gone). Board values apply to
+the active design's board immediately. Shrinking does not delete or move items outside the new
+bounds — they stay part of the design, and auto-expansion on placement (Story 3.3) still applies;
+the view re-clamps to the new board.
 
 ---
 

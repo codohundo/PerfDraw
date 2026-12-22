@@ -73,6 +73,13 @@ watch(
   },
 )
 
+// Story 9.4: an explicit board resize can leave the view centre outside the
+// new bounds — pull it back inside.
+watch(
+  () => [board.value.width, board.value.height, board.value.originX, board.value.originY],
+  () => clampView(),
+)
+
 // Pane pixel sizes, measured for px<->board-unit conversion.
 const topPaneEl = ref<HTMLDivElement | null>(null)
 const bottomPaneEl = ref<HTMLDivElement | null>(null)

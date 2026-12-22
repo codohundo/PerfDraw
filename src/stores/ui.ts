@@ -86,12 +86,24 @@ export const useUiStore = defineStore('ui', () => {
     activeMenu.value = key
   }
 
-  // Story 7.3: the net list side panel. A view preference for this session;
-  // it is not design content, so it is not persisted.
-  const netPanelOpen = ref(false)
+  // Story 9.1: the toolbar's bottom list area shows one section at a time —
+  // 'none' (the active board tool's own settings: wire properties, or nothing
+  // for Select), 'nets' (the net list, Story 7.3) or 'settings' (board size,
+  // Story 9.4, plus the app preferences that used to live in the PerfDraw
+  // menu, Story 8.1). Opening Nets or Settings also bumps out of wire mode,
+  // so board clicks while a list is open don't draw wires. Session-only, like
+  // the hover state.
+  const toolbarPanel = ref<'none' | 'nets' | 'settings'>('none')
 
-  function toggleNetPanel(): void {
-    netPanelOpen.value = !netPanelOpen.value
+  function toggleToolbarPanel(panel: 'nets' | 'settings'): void {
+    if (toolbarPanel.value === panel) {
+      toolbarPanel.value = 'none'
+      return
+    }
+    toolbarPanel.value = panel
+    // The only other mode is select; bumping out of wire keeps board clicks
+    // from drawing wires while the net list or settings are open.
+    mode.value = 'select'
   }
 
   // Story 7.3: which net is highlighted (netKey), shared by the board panes
@@ -140,16 +152,22 @@ export const useUiStore = defineStore('ui', () => {
   }
 
   // The board mode (Epic 8): 'wire' draws wires on click (the historic
-  // behaviour), 'select' clicks select/pin items instead. The Wire button in
-  // the settings bar toggles it; Escape also returns to select mode.
+  // behaviour), 'select' clicks select/pin items instead. The toolbar's
+  // Select/Wire tool buttons (Story 9.1) set it; Escape also returns to
+  // select mode.
   const mode = ref<'wire' | 'select'>('wire')
 
   function setMode(m: 'wire' | 'select'): void {
     mode.value = m
   }
 
-  function toggleMode(): void {
-    mode.value = mode.value === 'wire' ? 'select' : 'wire'
+  /**
+   * Story 9.1: picking a board tool sets the mode and clears the bottom list
+   * area, so exactly one toolbar button is lit at a time.
+   */
+  function selectTool(tool: 'wire' | 'select'): void {
+    mode.value = tool
+    toolbarPanel.value = 'none'
   }
 
   const stored = loadWireDefaults()
@@ -208,8 +226,8 @@ export const useUiStore = defineStore('ui', () => {
   return {
     activeMenu,
     setActiveMenu,
-    netPanelOpen,
-    toggleNetPanel,
+    toolbarPanel,
+    toggleToolbarPanel,
     hoverNetKey,
     setHoverNetKey,
     hoverWireId,
@@ -221,7 +239,7 @@ export const useUiStore = defineStore('ui', () => {
     togglePinned,
     mode,
     setMode,
-    toggleMode,
+    selectTool,
     wireColor,
     wireSize,
     wireRouting,
