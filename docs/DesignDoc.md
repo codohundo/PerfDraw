@@ -426,7 +426,8 @@ selection, so that I can work with several items at once.
 As a user, I want pressing Delete to remove all currently selected wires, nets, and components, so
 that I can clean up the board quickly. (This action is undoable — see Story 2.2.)
 
-Implemented: Delete removes the pinned selection, in either board mode. A pinned wire goes, and so do
+Implemented: Delete — or Backspace, since laptop keyboards often lack Delete — removes the
+pinned selection, in either board mode. A pinned wire goes, and so do
 the wiring pins the tool added at its soldered ends — a "Pin" instance is removed with the wire unless
 a remaining wire still ends on that pad (a via tip over a pin-carrying pad joins the pad's cluster, so
 it counts as still using the pin); real component pins are never touched. Nets become selectable for
@@ -447,6 +448,15 @@ As a user, I want that deleting a component removes it from both sides of the bo
 footprint on the opposite side goes too), and any wires connected to its pins are removed as well
 — but the nets themselves are not deleted (the remaining parts of the net stay), unless the whole
 net was selected for deletion.
+
+Implemented: deleting a pinned component takes its soldered wiring with it. A wire goes when one
+of its joint endpoints sits on a pad the component carries a pin on (rotation included); the
+instance still leaves both panes at once, the bottom view mirroring the same component. Via tips
+are not connections — a wire routed through a pin pad unsoldered stays — and a pin that only sat
+mid-span under a wire does not delete it either: that soldering simply ends when the pin leaves.
+Wiring pins the tool added at a removed wire's ends are cleaned up as in Story 8.5, and nets are
+never deleted outright: the remaining wires keep their net, while a net that loses every wire
+vanishes on its own, custom name included.
 
 **Story 8.7 — Moving a placed component**
 As a user, I want to pick up a placed component and drop it at a new spot on the board, so that I

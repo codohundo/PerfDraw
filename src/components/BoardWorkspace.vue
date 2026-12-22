@@ -118,9 +118,9 @@ onBeforeUnmount(() => {
 
 /**
  * Epic 8: track whether Shift is held (so hover highlighting can flip while
- * the key is pressed), let Escape leave wire mode, and let Delete remove the
- * pinned selection (Story 8.5). Shift key events only update the held flag;
- * other keys fall through to the Escape/Delete handling.
+ * the key is pressed), let Escape leave wire mode, and let Delete or
+ * Backspace remove the pinned selection (Story 8.5). Shift key events only
+ * update the held flag; other keys fall through to the Escape/Delete handling.
  */
 function onKey(event: KeyboardEvent): void {
   if (event.key === 'Shift') {
@@ -137,9 +137,10 @@ function onKey(event: KeyboardEvent): void {
   // mode switch a second time (the first press may already have cancelled
   // the placement/chain, making the release look like a bare mode switch).
   if (event.key === 'Escape' && event.type === 'keydown') onEscape(event)
-  // Story 8.5: Delete removes the pinned wire, net, or component. Text fields
-  // (net names) keep the key for themselves while focused.
-  if (event.key === 'Delete' && event.type === 'keydown') {
+  // Story 8.5: Delete (or Backspace, laptop keyboards have no Delete key)
+  // removes the pinned wire, net, or component. Text fields (net names) keep
+  // the keys for themselves while focused.
+  if ((event.key === 'Delete' || event.key === 'Backspace') && event.type === 'keydown') {
     const t = event.target as HTMLElement | null
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return
     deletePinned()
