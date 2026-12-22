@@ -1,4 +1,4 @@
-import { pointOnPath, wirePath, type Wire, type WirePoint } from './wire'
+import { pointOnPath, wirePoints, type Wire, type WirePoint } from './wire'
 
 /**
  * Net tracking (Epic 7.1). A net is everything electrically connected:
@@ -107,7 +107,7 @@ export function computeNets(wires: Wire[], pins: NetPin[]): Net[] {
   // joins the wire's net — and two wires crossing at a pin-carrying pad share
   // that net too (Epic 8 follow-up).
   for (const w of wires) {
-    const pts = wirePath(w.x1, w.y1, w.x2, w.y2, w.routing, w.bend)
+    const pts = wirePoints(w)
     const [a] = wireNodes.get(w.id) as [string, string]
     for (const p of pins) {
       if (pointOnPath(pts, p.x, p.y)) union(a, cluster(p.x, p.y))
@@ -290,7 +290,7 @@ export function netSegments(
 
   // Soldered points per wire, ordered along the path (end1 -> end2).
   const points: SolderPoint[][] = ws.map((w) => {
-    const path = wirePath(w.x1, w.y1, w.x2, w.y2, w.routing, w.bend)
+    const path = wirePoints(w)
     const end = (x: number, y: number, via: boolean, d: number): SolderPoint | null => {
       const label = labelOfPad(x, y)
       if (label !== null) return { x, y, label, d } // pin on the pad: soldered

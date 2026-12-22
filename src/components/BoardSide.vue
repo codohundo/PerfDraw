@@ -9,6 +9,7 @@ import {
 import {
   wireColorHex,
   wirePath,
+  wirePoints,
   WIRE_SIZES,
   type ManhattanBend,
   type Wire,
@@ -65,6 +66,12 @@ const emit = defineEmits<{
    * chain from it.
    */
   (e: 'wire-press', wireId: string, side: 'top' | 'bottom', event: MouseEvent): void
+  /**
+   * Story 8.8: a left press landed on a grab node (select mode). The
+   * workspace drags that point of the wire to new pads; a press that never
+   * travels pins the wire instead (Story 8.3).
+   */
+  (e: 'node-drag', wireId: string, kind: 'start' | 'end' | 'bend', event: MouseEvent): void
 }>()
 
 const library = useLibraryStore()
@@ -163,8 +170,9 @@ function pathPoints(
   y2: number,
   routing: WireRouting,
   bend: ManhattanBend | undefined,
+  mid?: { x: number; y: number },
 ): string {
-  return wirePath(x1, y1, x2, y2, routing, bend)
+  return wirePath(x1, y1, x2, y2, routing, bend, mid)
     .map((p) => `${screenX(p.x)},${p.y}`)
     .join(' ')
 }
@@ -172,7 +180,7 @@ function pathPoints(
 const drawnWires = computed<DrawnWire[]>(() =>
   props.wires.map((w) => ({
     id: w.id,
-    points: pathPoints(w.x1, w.y1, w.x2, w.y2, w.routing, w.bend),
+    points: pathPoints(w.x1, w.y1, w.x2, w.y2, w.routing, w.bend, w.mid),
     stroke: wireColorHex(w.color),
     width: WIRE_SIZES[w.size],
     hitWidth: Math.max(WIRE_SIZES[w.size], 0.8),
@@ -210,15 +218,21 @@ interface JointPin {
  * the board with no pin behind it. A pinless soldered end is a bare joint —
  * the net list shows it as a red X — so the board shows no circle either.
  */
-const jointPins = computed<JointPin[]>(() => {
-  const pinPads = new Set<string>()
+/** Pads carrying a component pin — any instance, either side. */
+const pinPads = computed(() => {
+  const set = new Set<string>()
   for (const placed of props.components) {
     const comp = library.components.find((c) => c.guid === placed.guid)
     if (!comp) continue
     for (const p of placedGeometry(comp, placed).pins) {
-      pinPads.add(`${p.x},${p.y}`)
+      set.add(`${p.x},${p.y}`)
     }
   }
+  return set
+})
+
+const jointPins = computed<JointPin[]>(() => {
+  const pins = pinPads.value
   const joints = new Map<string, JointPin>()
   for (const w of props.wires) {
     const ends: Array<[number, number, boolean | undefined]> = [
@@ -228,12 +242,64 @@ const jointPins = computed<JointPin[]>(() => {
     for (const [x, y, via] of ends) {
       if (via) continue
       const key = `${x},${y}`
-      if (!pinPads.has(key)) continue
+      if (!pins.has(key)) continue
       if (!joints.has(key)) joints.set(key, { key, x: screenX(x), y })
     }
   }
   return [...joints.values()]
 })
+
+interface GrabNode {
+  wireId: string
+  kind: 'start' | 'end' | 'bend'
+  key: string
+  /** Display coordinates in this pane. */
+  x: number
+  y: number
+}
+
+/**
+ * Story 8.8: in select mode, corners that carry no pin show a small grab
+ * node — via corners, Manhattan bends and wire ends that are not on a pin —
+ * so they are easy to spot and drag. Points on pin-carrying pads get no
+ * node: the pin is the anchor there. A wire's bend is its explicit `mid`
+ * point when it has one, else the derived L corner.
+ */
+const grabNodes = computed<GrabNode[]>(() => {
+  if (ui.mode !== 'select') return []
+  const pins = pinPads.value
+  const out: GrabNode[] = []
+  for (const w of props.wires) {
+    const pts = wirePoints(w)
+    const kinds: Array<'start' | 'end' | 'bend'> =
+      pts.length === 3 ? ['start', 'bend', 'end'] : ['start', 'end']
+    pts.forEach((p, i) => {
+      const kind = kinds[i]
+      if (pins.has(`${p.x},${p.y}`)) return
+      out.push({
+        wireId: w.id,
+        kind,
+        key: `${w.id}:${kind}`,
+        x: screenX(p.x),
+        y: p.y,
+      })
+    })
+  }
+  return out
+})
+
+/** Story 8.8: a grab node press starts the workspace's drag; the node
+ *  swallows the press so the pane's select-click (unpin) doesn't fire. */
+function onNodeMouseDown(
+  wireId: string,
+  kind: 'start' | 'end' | 'bend',
+  event: MouseEvent,
+): void {
+  if (library.pendingComponent) return // placing a component takes the click
+  if (ui.mode !== 'select') return
+  event.stopPropagation()
+  emit('node-drag', wireId, kind, event)
+}
 
 // --- Epic 7.1: net tracking + hover highlight ---
 
@@ -267,14 +333,25 @@ const netOfWire = computed(() => {
 const hoveredWire = ref<string | null>(null)
 const hoveredPad = ref<string | null>(null)
 
+/**
+ * What this pane last wrote to the shared highlight ('net' or 'wire'). Both
+ * panes write the same store fields, so the fall-through (nothing hovered
+ * here) must only clear a segment highlight this pane set — otherwise an
+ * idle pane's watcher would wipe the highlight the other pane just raised
+ * (e.g. when Shift flips the mode mid-hover).
+ */
+let myHoverTarget: 'net' | 'wire' | null = null
+
 watchEffect(() => {
   const wireId = hoveredWire.value
   if (wireId !== null) {
     const net = netOfWire.value.get(wireId) ?? null
     if (ui.shiftHeld === ui.shiftToHighlight) {
       ui.setHoverNetKey(net ? netKey(net) : null)
+      myHoverTarget = 'net'
     } else {
       ui.setHoverWireId(wireId)
+      myHoverTarget = 'wire'
     }
     return
   }
@@ -288,9 +365,16 @@ watchEffect(() => {
           n.pads.some((p) => !p.via && `${p.x},${p.y}` === pad),
       ) ?? null
     ui.setHoverNetKey(net ? netKey(net) : null)
+    myHoverTarget = 'net'
     return
   }
   ui.setHoverNetKey(null)
+  // Clear a stale segment highlight — but only one this pane raised, so the
+  // hover never outlives the mouse and the other pane's hover survives.
+  if (myHoverTarget === 'wire') {
+    ui.setHoverWireId(null)
+    myHoverTarget = null
+  }
 })
 
 function hoverWire(id: string | null): void {
@@ -442,6 +526,18 @@ const netHi = computed(() => {
         class="pin"
         @mouseenter="hoverPad(m.key)"
         @mouseleave="hoverPad(null)"
+      />
+
+      <!-- Story 8.8: grab nodes on pin-less corners (select mode) — drag
+           to re-route the wire, click without dragging to pin it. -->
+      <circle
+        v-for="n in grabNodes"
+        :key="`g${n.key}`"
+        :cx="n.x"
+        :cy="n.y"
+        r="0.2"
+        class="grab-node"
+        @mousedown="onNodeMouseDown(n.wireId, n.kind, $event)"
       />
 
       <!-- Story 7.1: hovering a wire or pin lights up its whole net -->
@@ -641,6 +737,19 @@ const netHi = computed(() => {
   fill: #f2d374;
   stroke: rgba(0, 0, 0, 0.5);
   stroke-width: 0.06;
+}
+
+/* Story 8.8: grab node on a pin-less corner — a hollow ring that stands out
+   against wires and pads; draggable (Story 8.8). */
+.grab-node {
+  fill: #16161c;
+  stroke: #fff;
+  stroke-width: 0.09;
+  cursor: grab;
+}
+
+.grab-node:hover {
+  fill: #fff;
 }
 
 /* Story 7.1: net highlight overlay — never intercepts the mouse. */

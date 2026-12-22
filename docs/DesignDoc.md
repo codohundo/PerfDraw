@@ -410,10 +410,13 @@ am working on.
 
 Implemented: the left toolbar's Select and Wire tool buttons (Story 9.1) switch between wire
 mode and select mode (the active tool stays lit), and Escape, when it has nothing else to
-cancel, also returns to select mode. Switching to select mode ends a half-drawn chain. In select mode, clicking a wire pins its whole net highlighted (the net list row stays
-highlighted too), and clicking a component pins rings on its pins; clicking the same item again
-unpins it, clicking another item swaps the pin, and clicking empty board or a pad clears it.
-In wire mode, clicks behave as before (Story 6.1, including tap-in).
+cancel, also returns to select mode. Switching to select mode ends a half-drawn chain;
+switching to wire mode clears the pin, so a stale highlight never lingers over the drawing
+(the wire tool has no pinned-selection concept). In select mode, clicking a wire pins its
+whole net highlighted (the net list row stays highlighted too), and clicking a component
+pins rings on its pins; clicking the same item again unpins it, clicking another item swaps
+the pin, and clicking empty board or a pad clears it. In wire mode, clicks behave as before
+(Story 6.1, including tap-in).
 
 **Story 8.4 — Multi-select with Ctrl**
 As a user, I want holding Ctrl while clicking to add more wires, nets, or components to the
@@ -476,6 +479,23 @@ progress, restoring the wire's original shape. Re-routing is undoable (see Story
 When exactly one wire is selected, the toolbar's list area shows that wire's properties — routing,
 bend order, size and colour — and changing one edits the selected wire and redraws it immediately.
 With nothing selected, Select's list area stays empty (Story 9.2).
+
+Implemented: in select mode every corner that carries no pin draws a small grab node on both panes —
+a via tip, a Manhattan bend, or a wire end whose pad has no component pin; a point on a pin-carrying
+pad gets no node, the pin is the anchor there. Dragging a node snaps to pad centres like placement and
+moves that point live: an end keeps its kind (a via stays unsoldered, a joint solders to its new pad)
+and the wire redraws with its own routing; dragging a bend stores an explicit bend point — a two-point
+L can only bend at two derived corners, so an arbitrary new pad needs a stored one. The wire carries
+that point as an optional `mid` field (saved and validated like the rest); while it is set the wire
+draws start → mid → end and its routing/bend-order properties sleep, and changing either property
+drops the explicit point again so the L redraws. Nets treat the explicit bend like any other copper:
+a pin under it joins the net (the mid-span solder rule), and net-list segments split there. A click
+without dragging pins the wire (Story 8.3); Escape mid-drag restores the wire's original shape.
+Re-routing is undoable once Story 2.2 lands — like every edit so far, it isn't yet.
+
+The toolbar follows: with exactly one wire pinned in select mode, the list area shows its routing,
+bend order (Manhattan wires only), size and colour, and changing one edits that wire and redraws it
+immediately. With nothing — or a net or component — pinned, Select's list area stays empty (9.2).
 
 ---
 

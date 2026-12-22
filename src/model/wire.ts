@@ -67,6 +67,13 @@ export interface Wire {
    */
   via1?: boolean
   via2?: boolean
+  /**
+   * Story 8.8: an explicit bend point, set by dragging a Manhattan bend to a
+   * new pad. When present the wire draws through it (start → mid → end) and
+   * the routing/bend-order properties are dormant; changing either property
+   * drops it again and the wire redraws as its L-shape.
+   */
+  mid?: { x: number; y: number }
 }
 
 export interface WirePoint {
@@ -84,9 +91,11 @@ export type ManhattanBend = 'hv' | 'vh'
 export const DEFAULT_WIRE_BEND: ManhattanBend = 'hv'
 
 /**
- * The wire's path points in physical coordinates. Manhattan wires run an
- * L-shape (Story 6.2) in the wire's chosen bend order; a wire whose
- * endpoints already share a row or column is straight either way.
+ * The wire's path points in physical coordinates. An explicit bend point
+ * (Story 8.8, `mid`) wins: the wire draws start → mid → end. Otherwise
+ * Manhattan wires run an L-shape (Story 6.2) in the wire's chosen bend
+ * order; a wire whose endpoints already share a row or column is straight
+ * either way.
  */
 export function wirePath(
   x1: number,
@@ -95,7 +104,15 @@ export function wirePath(
   y2: number,
   routing: WireRouting,
   bend: ManhattanBend = DEFAULT_WIRE_BEND,
+  mid?: { x: number; y: number },
 ): WirePoint[] {
+  if (mid) {
+    return [
+      { x: x1, y: y1 },
+      { x: mid.x, y: mid.y },
+      { x: x2, y: y2 },
+    ]
+  }
   if (routing !== 'manhattan' || x1 === x2 || y1 === y2) {
     return [
       { x: x1, y: y1 },
@@ -113,6 +130,13 @@ export function wirePath(
         { x: x2, y: y1 },
         { x: x2, y: y2 },
       ]
+}
+
+/** The wire's path points, honouring an explicit bend point (Story 8.8). */
+export function wirePoints(
+  w: Pick<Wire, 'x1' | 'y1' | 'x2' | 'y2' | 'routing' | 'bend' | 'mid'>,
+): WirePoint[] {
+  return wirePath(w.x1, w.y1, w.x2, w.y2, w.routing, w.bend, w.mid)
 }
 
 /**
@@ -172,6 +196,14 @@ export function normalizeWire(raw: unknown): Wire | null {
   // Files saved before vias existed have all endpoints connected.
   const via1 = w.via1 === true ? true : undefined
   const via2 = w.via2 === true ? true : undefined
+  // Story 8.8: an explicit bend point, when the file carries a valid one.
+  const m = w.mid
+  const mid =
+    m && typeof m === 'object' &&
+    typeof (m as { x?: unknown }).x === 'number' &&
+    typeof (m as { y?: unknown }).y === 'number'
+      ? { x: (m as { x: number }).x, y: (m as { y: number }).y }
+      : undefined
   return {
     id: w.id,
     side,
@@ -185,5 +217,6 @@ export function normalizeWire(raw: unknown): Wire | null {
     ...(bend ? { bend } : {}),
     ...(via1 ? { via1 } : {}),
     ...(via2 ? { via2 } : {}),
+    ...(mid ? { mid } : {}),
   }
 }

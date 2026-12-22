@@ -3,16 +3,17 @@ import { computed } from 'vue'
 import NetList from './NetList.vue'
 import { useUiStore } from '../stores/ui'
 import { useWorkspaceStore } from '../stores/workspace'
-import { WIRE_PALETTE, type WireRouting, type WireSize } from '../model/wire'
+import { WIRE_PALETTE, type ManhattanBend, type WireRouting, type WireSize } from '../model/wire'
 
 /**
  * Left toolbar (Epic 9, Story 9.1): three exclusive states — Select, Wire
  * and Settings — with a list area below showing the active state's own
  * settings: wire properties for the wire tool, board size plus app
- * preferences (Story 9.4/8.1) for Settings, nothing for Select. The net list
- * (Story 7.3) sits at the bottom of this toolbar, always visible and taking
- * about a third of its height. Settings bumps out of wire mode, so board
- * clicks while settings are open don't draw wires.
+ * preferences (Story 9.4/8.1) for Settings, the pinned wire's properties
+ * (Story 8.8) for Select, nothing otherwise. The net list (Story 7.3) sits
+ * at the bottom of this toolbar, always visible and taking about a third of
+ * its height. Settings bumps out of wire mode, so board clicks while
+ * settings are open don't draw wires.
  */
 const ui = useUiStore()
 const workspace = useWorkspaceStore()
@@ -28,6 +29,48 @@ const routings: Array<{ key: WireRouting; label: string }> = [
   { key: 'straight', label: 'Straight' },
   { key: 'manhattan', label: 'Manhattan' },
 ]
+const bends: Array<{ key: ManhattanBend; label: string }> = [
+  { key: 'hv', label: 'Horiz first' },
+  { key: 'vh', label: 'Vert first' },
+]
+
+/**
+ * Story 8.8: when exactly one wire is pinned (select mode), the list area
+ * shows that wire's properties — changing one edits the selected wire and
+ * redraws it immediately. Null when nothing (or something else) is pinned.
+ */
+const pinnedWire = computed(() => {
+  const p = ui.pinned
+  if (!p || p.kind !== 'wire') return null
+  return workspace.activeDesign?.wires.find((w) => w.id === p.id) ?? null
+})
+
+/** Routing/bend changes re-derive the bend, dropping an explicit bend point. */
+function setSelRouting(r: WireRouting): void {
+  const w = pinnedWire.value
+  if (!w) return
+  w.routing = r
+  delete w.mid
+}
+
+function setSelBend(b: ManhattanBend): void {
+  const w = pinnedWire.value
+  if (!w) return
+  w.bend = b
+  delete w.mid
+}
+
+function setSelSize(s: WireSize): void {
+  const w = pinnedWire.value
+  if (!w) return
+  w.size = s
+}
+
+function setSelColor(c: string): void {
+  const w = pinnedWire.value
+  if (!w) return
+  w.color = c
+}
 
 /**
  * Story 9.4 sanity bounds: at least one pad per side, at most 250. The pad
@@ -144,6 +187,69 @@ function onHighlightChange(event: Event): void {
               :aria-pressed="ui.wireColor === c"
               :style="{ background: WIRE_PALETTE[c] }"
               @click="ui.setWireColor(c)"
+            />
+          </div>
+        </div>
+      </template>
+
+      <!-- Story 8.8: the pinned wire's own properties — editing here edits
+           the selected wire itself and redraws it immediately. -->
+      <template v-else-if="pinnedWire">
+        <div class="group">
+          <span class="group-label">Routing</span>
+          <button
+            v-for="r in routings"
+            :key="r.key"
+            class="opt"
+            :class="{ on: pinnedWire.routing === r.key }"
+            :aria-pressed="pinnedWire.routing === r.key"
+            @click="setSelRouting(r.key)"
+          >
+            {{ r.label }}
+          </button>
+        </div>
+
+        <div v-if="pinnedWire.routing === 'manhattan'" class="group">
+          <span class="group-label">Bend order</span>
+          <button
+            v-for="b in bends"
+            :key="b.key"
+            class="opt"
+            :class="{ on: (pinnedWire.bend ?? 'hv') === b.key }"
+            :aria-pressed="(pinnedWire.bend ?? 'hv') === b.key"
+            @click="setSelBend(b.key)"
+          >
+            {{ b.label }}
+          </button>
+        </div>
+
+        <div class="group">
+          <span class="group-label">Size</span>
+          <button
+            v-for="s in sizes"
+            :key="s"
+            class="opt"
+            :class="{ on: pinnedWire.size === s }"
+            :aria-pressed="pinnedWire.size === s"
+            @click="setSelSize(s)"
+          >
+            {{ sizeLabel(s) }}
+          </button>
+        </div>
+
+        <div class="group">
+          <span class="group-label">Colour</span>
+          <div class="swatches">
+            <button
+              v-for="c in colors"
+              :key="c"
+              class="swatch"
+              :class="{ on: pinnedWire.color === c }"
+              :title="c"
+              :aria-label="`Wire colour ${c}`"
+              :aria-pressed="pinnedWire.color === c"
+              :style="{ background: WIRE_PALETTE[c] }"
+              @click="setSelColor(c)"
             />
           </div>
         </div>

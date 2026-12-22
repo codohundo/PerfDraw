@@ -170,6 +170,11 @@ export const useUiStore = defineStore('ui', () => {
   function selectTool(tool: 'wire' | 'select'): void {
     mode.value = tool
     toolbarPanel.value = 'none'
+    // Wire mode has no pinned selection — its clicks draw or tap into wires,
+    // never pin. Entering it dismisses whatever select mode had pinned, so a
+    // stale highlight doesn't linger over the drawing; the Wire button is
+    // also how a user backs out of a pinned component.
+    if (tool === 'wire') setPinned(null)
   }
 
   const stored = loadWireDefaults()

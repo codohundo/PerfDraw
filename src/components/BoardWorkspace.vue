@@ -12,7 +12,7 @@ import {
 } from '../stores/board'
 import { useWorkspaceStore } from '../stores/workspace'
 import { useUiStore } from '../stores/ui'
-import { DEFAULT_WIRE_BEND, wirePath, type ManhattanBend } from '../model/wire'
+import { DEFAULT_WIRE_BEND, wirePoints, type ManhattanBend } from '../model/wire'
 import { defaultRefPrefix, nextRef } from '../model/refprefix'
 import { isPinPart } from '../model/component'
 import { useDesignEdits } from '../composables/useDesignEdits'
@@ -125,6 +125,12 @@ onBeforeUnmount(() => {
 function onKey(event: KeyboardEvent): void {
   if (event.key === 'Shift') {
     ui.setShiftHeld(event.type === 'keydown')
+    return
+  }
+  // Story 8.8: Escape during a node drag cancels it — the wire returns to
+  // its original shape — and the drag consumes the key.
+  if (nodeDrag && event.key === 'Escape' && event.type === 'keydown') {
+    cancelNodeDrag()
     return
   }
   // Escape acts on the press only — handling the release too would run the
@@ -479,7 +485,7 @@ function onWirePress(wireId: string, side: 'top' | 'bottom', event: MouseEvent):
   const w = design.wires.find((wire) => wire.id === wireId)
   if (!w) return
   const p = pointFromEvent(side, event)
-  const pts = wirePath(w.x1, w.y1, w.x2, w.y2, w.routing, w.bend)
+  const pts = wirePoints(w)
   const idx = design.wires.indexOf(w)
   // Closest point ON the wire: project the click onto every segment of the
   // path. A tap near a vertex lands on the vertex (endpoint or Manhattan
@@ -698,6 +704,126 @@ onBeforeUnmount(() => {
   window.removeEventListener('mousemove', onMouseMove)
   window.removeEventListener('mouseup', onMouseUp)
 })
+
+// --- Story 8.8: dragging a wire's grab node to re-route it ---
+
+interface NodeDrag {
+  wireId: string
+  kind: 'start' | 'end' | 'bend'
+  /** The wire's geometry when the press started, for Escape to restore. */
+  orig: { x1: number; y1: number; x2: number; y2: number; mid?: { x: number; y: number } }
+  moved: boolean
+  startX: number
+  startY: number
+}
+
+let nodeDrag: NodeDrag | null = null
+
+/** A press without this much travel stays a click (pins the wire). */
+const NODE_DRAG_SLOP_PX = 3
+
+function onNodeDrag(wireId: string, kind: 'start' | 'end' | 'bend', event: MouseEvent): void {
+  const design = workspace.activeDesign
+  const w = design?.wires.find((wire) => wire.id === wireId)
+  if (!design || !w) return
+  nodeDrag = {
+    wireId,
+    kind,
+    orig: {
+      x1: w.x1,
+      y1: w.y1,
+      x2: w.x2,
+      y2: w.y2,
+      ...(w.mid ? { mid: { x: w.mid.x, y: w.mid.y } } : {}),
+    },
+    moved: false,
+    startX: event.clientX,
+    startY: event.clientY,
+  }
+  window.addEventListener('mousemove', onNodeDragMove)
+  window.addEventListener('mouseup', onNodeDragUp)
+}
+
+/** Which pane contains the cursor, if any — a drag may cross panes. */
+function paneUnder(clientX: number, clientY: number): 'top' | 'bottom' | null {
+  for (const [side, el] of [
+    ['top', topPaneEl.value],
+    ['bottom', bottomPaneEl.value],
+  ] as const) {
+    if (!el) continue
+    const r = el.getBoundingClientRect()
+    if (clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom) {
+      return side
+    }
+  }
+  return null
+}
+
+function onNodeDragMove(event: MouseEvent): void {
+  const nd = nodeDrag
+  if (!nd) return
+  if (!nd.moved) {
+    const dx = event.clientX - nd.startX
+    const dy = event.clientY - nd.startY
+    if (dx * dx + dy * dy < NODE_DRAG_SLOP_PX * NODE_DRAG_SLOP_PX) return
+    nd.moved = true
+  }
+  const design = workspace.activeDesign
+  const w = design?.wires.find((wire) => wire.id === nd.wireId)
+  if (!design || !w) return
+  const side = paneUnder(event.clientX, event.clientY)
+  if (!side) return // over the toolbar or menus: hold the last position
+  const spot = pointFromEvent(side, event)
+  // The moved point keeps its kind: an end stays via/joint (its flags are
+  // untouched), a bend becomes an explicit bend point at the new pad.
+  if (nd.kind === 'start') {
+    w.x1 = spot.x
+    w.y1 = spot.y
+  } else if (nd.kind === 'end') {
+    w.x2 = spot.x
+    w.y2 = spot.y
+  } else {
+    w.mid = { x: spot.x, y: spot.y }
+  }
+}
+
+function onNodeDragUp(): void {
+  const finished = nodeDrag
+  nodeDrag = null
+  window.removeEventListener('mousemove', onNodeDragMove)
+  window.removeEventListener('mouseup', onNodeDragUp)
+  if (!finished) return
+  if (!finished.moved) {
+    // Story 8.8: a click without dragging keeps the pin-highlight behaviour
+    // (Story 8.3) — unless the wire was deleted mid-press.
+    const design = workspace.activeDesign
+    if (design?.wires.some((wire) => wire.id === finished.wireId)) {
+      ui.togglePinned({ kind: 'wire', id: finished.wireId })
+    }
+  }
+}
+
+/** Story 8.8: Escape restores the wire's original shape and ends the drag. */
+function cancelNodeDrag(): void {
+  const finished = nodeDrag
+  nodeDrag = null
+  window.removeEventListener('mousemove', onNodeDragMove)
+  window.removeEventListener('mouseup', onNodeDragUp)
+  if (!finished) return
+  const w = workspace.activeDesign?.wires.find((wire) => wire.id === finished.wireId)
+  if (!w) return
+  w.x1 = finished.orig.x1
+  w.y1 = finished.orig.y1
+  w.x2 = finished.orig.x2
+  w.y2 = finished.orig.y2
+  if (finished.orig.mid) w.mid = { x: finished.orig.mid.x, y: finished.orig.mid.y }
+  else delete w.mid
+}
+
+onBeforeUnmount(() => {
+  window.removeEventListener('mousemove', onNodeDragMove)
+  window.removeEventListener('mouseup', onNodeDragUp)
+})
 </script>
 
 <template>
@@ -726,6 +852,7 @@ onBeforeUnmount(() => {
         :wire-preview="wirePreview"
         :highlight-key="ui.hoverNetKey"
         @wire-press="onWirePress"
+        @node-drag="onNodeDrag"
       />
     </div>
     <div
@@ -752,6 +879,7 @@ onBeforeUnmount(() => {
         :wire-preview="wirePreview"
         :highlight-key="ui.hoverNetKey"
         @wire-press="onWirePress"
+        @node-drag="onNodeDrag"
       />
     </div>
   </div>
