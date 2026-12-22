@@ -108,6 +108,24 @@ export function placedGeometry(
 }
 
 /**
+ * Story 8.7: whether a component's proposed new origin is refused — when any
+ * of its pins would land on a pad occupied by another component's pin. A
+ * component never blocks itself: the pads its own pins occupy at the moment
+ * of the move count as free, so sliding a DIP along a row is a legal move.
+ */
+export function moveBlocked(
+  proposedPins: Array<{ x: number; y: number }>,
+  otherPinPads: Set<string>,
+  ownPinPads: Set<string>,
+): boolean {
+  for (const p of proposedPins) {
+    const key = `${p.x},${p.y}`
+    if (otherPinPads.has(key) && !ownPinPads.has(key)) return true
+  }
+  return false
+}
+
+/**
  * Story 3.3: keep every pin on a pad, growing the board in any direction.
  * Only pin positions count — the body outline is allowed to hang over the
  * board edge. The part itself is never shifted (Story 5.3: no placement

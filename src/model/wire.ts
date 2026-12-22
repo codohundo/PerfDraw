@@ -140,6 +140,36 @@ export function wirePoints(
 }
 
 /**
+ * Story 8.7: when a placed component moves, the wire ends soldered to its
+ * pins follow those pins to their new pads; every other end stays put. A
+ * stretched wire redraws as a single straight segment, so its bend order and
+ * any explicit bend point are dropped. Via ends are not soldered and never
+ * move. `remap` maps a pad key ("x,y") as it was before the move to the pad
+ * the pin that sat there now occupies.
+ */
+export function relocateWireEnds(
+  wires: Wire[],
+  remap: Map<string, { x: number; y: number }>,
+): Wire[] {
+  return wires.map((w) => {
+    const s = w.via1 ? undefined : remap.get(`${w.x1},${w.y1}`)
+    const e = w.via2 ? undefined : remap.get(`${w.x2},${w.y2}`)
+    if (!s && !e) return w
+    const out: Wire = {
+      ...w,
+      x1: s ? s.x : w.x1,
+      y1: s ? s.y : w.y1,
+      x2: e ? e.x : w.x2,
+      y2: e ? e.y : w.y2,
+      routing: 'straight',
+    }
+    delete out.bend
+    delete out.mid
+    return out
+  })
+}
+
+/**
  * Whether a point lies on a wire's drawn path: collinear with — and inside
  * the bounding box of — one of the path's segments. Pad coordinates are grid
  * integers, so the collinearity test (cross product) is exact. A wire is

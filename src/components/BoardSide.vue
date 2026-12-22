@@ -72,6 +72,12 @@ const emit = defineEmits<{
    * travels pins the wire instead (Story 8.3).
    */
   (e: 'node-drag', wireId: string, kind: 'start' | 'end' | 'bend', event: MouseEvent): void
+  /**
+   * Story 8.7: a left press landed on a placed component (select mode). The
+   * workspace drags that component to a new spot; a press that never travels
+   * pins the component instead (Story 8.3).
+   */
+  (e: 'comp-drag', id: string, event: MouseEvent): void
 }>()
 
 const library = useLibraryStore()
@@ -405,15 +411,17 @@ function onWireMouseDown(wireId: string, event: MouseEvent): void {
 }
 
 /**
- * A left press on a component: select mode pins/unpins it. Wire mode lets
- * the click bubble to the pane so a wire starts on the nearest pad; placing
- * a component also bubbles (the click places it).
+ * A left press on a component: select mode starts a move drag (Story 8.7) —
+ * a press that never travels is a click and pins the component (Story 8.3,
+ * decided by the workspace on mouse-up). Wire mode lets the click bubble to
+ * the pane so a wire starts on the nearest pad; placing a component also
+ * bubbles (the click places it).
  */
 function onCompMouseDown(id: string, event: MouseEvent): void {
   if (library.pendingComponent) return
   if (ui.mode !== 'select') return
   event.stopPropagation()
-  ui.togglePinned({ kind: 'component', id })
+  emit('comp-drag', id, event)
 }
 
 /**

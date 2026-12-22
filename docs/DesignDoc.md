@@ -474,6 +474,18 @@ to pads the component merely sat on — bare joints and wiring-tool connection p
 are, and a wire keeps its drawn path when a pin only sat mid-span under it (that soldering simply
 ends when the pin leaves). Moving and re-routing the wires themselves is covered by Story 8.8.
 
+Implemented: in select mode a press on a placed component picks it up: the component follows the
+cursor snapped to pads, keeping its grip relative to the grab point, and a press that never
+travels is still the click-to-pin of Story 8.3. A drop is refused — the component stays on the
+cursor for another try — when any of its pins would land on a pad carrying another component's
+pin; the pads its own pins occupy count as free, so sliding a DIP along a row is legal. Escape
+mid-move puts the component back where it started. A valid drop commits the origin and stretches
+the wiring: every wire end soldered to one of the moved pins follows that pin to its new pad
+while the other end stays put, redrawing as a single straight segment (bend order and any
+explicit bend point dropped); bare joints, wiring-tool pins, via tips and mid-span passes keep
+their drawn path. Nets follow automatically, since pins are physical and read from the placed
+instances.
+
 **Story 8.8 — Editing wire geometry**
 As a user, I want to grab a drawn wire's corners and ends and drag them to new pads, and to change
 a selected wire's routing, so that I can re-route copper without erasing and redrawing it.

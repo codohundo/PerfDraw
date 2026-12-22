@@ -6,13 +6,19 @@ import {
   createDefaultBoard,
   fitPlacement,
   lowestPinOffset,
+  moveBlocked,
   placedGeometry,
   type PlacedComponent,
   type Rotation,
 } from '../stores/board'
 import { useWorkspaceStore } from '../stores/workspace'
 import { useUiStore } from '../stores/ui'
-import { DEFAULT_WIRE_BEND, wirePoints, type ManhattanBend } from '../model/wire'
+import {
+  DEFAULT_WIRE_BEND,
+  relocateWireEnds,
+  wirePoints,
+  type ManhattanBend,
+} from '../model/wire'
 import { defaultRefPrefix, nextRef } from '../model/refprefix'
 import { isPinPart } from '../model/component'
 import { useDesignEdits } from '../composables/useDesignEdits'
@@ -131,6 +137,11 @@ function onKey(event: KeyboardEvent): void {
   // its original shape — and the drag consumes the key.
   if (nodeDrag && event.key === 'Escape' && event.type === 'keydown') {
     cancelNodeDrag()
+    return
+  }
+  // Story 8.7: Escape during a component move puts it back where it started.
+  if (compDrag && event.key === 'Escape' && event.type === 'keydown') {
+    cancelCompDrag()
     return
   }
   // Escape acts on the press only — handling the release too would run the
@@ -821,9 +832,137 @@ function cancelNodeDrag(): void {
   else delete w.mid
 }
 
+// --- Story 8.7: dragging a placed component to a new spot ---
+
+interface CompDrag {
+  id: string
+  /** The component's origin when the press started, for Escape to restore. */
+  orig: { x: number; y: number }
+  /** Offset from the grabbed pad to the component origin, in pads. */
+  offX: number
+  offY: number
+  moved: boolean
+  startX: number
+  startY: number
+}
+
+let compDrag: CompDrag | null = null
+
+function onCompDrag(id: string, event: MouseEvent): void {
+  const placed = workspace.activeDesign?.board.components.find((c) => c.id === id)
+  if (!placed) return
+  const side = paneUnder(event.clientX, event.clientY)
+  if (!side) return
+  const spot = pointFromEvent(side, event)
+  compDrag = {
+    id,
+    orig: { x: placed.x, y: placed.y },
+    offX: spot.x - placed.x,
+    offY: spot.y - placed.y,
+    moved: false,
+    startX: event.clientX,
+    startY: event.clientY,
+  }
+  window.addEventListener('mousemove', onCompDragMove)
+  window.addEventListener('mouseup', onCompDragUp)
+}
+
+function endCompDrag(): void {
+  compDrag = null
+  window.removeEventListener('mousemove', onCompDragMove)
+  window.removeEventListener('mouseup', onCompDragUp)
+}
+
+function onCompDragMove(event: MouseEvent): void {
+  const cd = compDrag
+  if (!cd) return
+  if (!cd.moved) {
+    const dx = event.clientX - cd.startX
+    const dy = event.clientY - cd.startY
+    if (dx * dx + dy * dy < NODE_DRAG_SLOP_PX * NODE_DRAG_SLOP_PX) return
+    cd.moved = true
+  }
+  const placed = workspace.activeDesign?.board.components.find((c) => c.id === cd.id)
+  if (!placed) return
+  const side = paneUnder(event.clientX, event.clientY)
+  if (!side) return // over the toolbar or menus: hold the last position
+  const spot = pointFromEvent(side, event)
+  placed.x = spot.x - cd.offX
+  placed.y = spot.y - cd.offY
+}
+
+function onCompDragUp(): void {
+  const cd = compDrag
+  if (!cd) return
+  const design = workspace.activeDesign
+  const placed = design?.board.components.find((c) => c.id === cd.id)
+  if (!cd.moved) {
+    // A press without travel is a click: pin/unpin the component (8.3).
+    endCompDrag()
+    if (placed) ui.togglePinned({ kind: 'component', id: cd.id })
+    return
+  }
+  if (!design || !placed) {
+    endCompDrag()
+    return
+  }
+  // A refused drop keeps the component on the cursor for another try, so the
+  // drag keeps listening; a valid drop commits and ends it.
+  const libComp = library.components.find((c) => c.guid === placed.guid)
+  if (!libComp) return
+  const otherPinPads = new Set<string>()
+  for (const other of design.board.components) {
+    if (other.id === cd.id) continue
+    const part = library.components.find((c) => c.guid === other.guid)
+    if (!part) continue
+    for (const p of placedGeometry(part, other).pins) otherPinPads.add(`${p.x},${p.y}`)
+  }
+  const ownPinPads = new Set<string>()
+  for (const p of placedGeometry(libComp, { ...placed, x: cd.orig.x, y: cd.orig.y }).pins) {
+    ownPinPads.add(`${p.x},${p.y}`)
+  }
+  if (moveBlocked(placedGeometry(libComp, placed).pins, otherPinPads, ownPinPads)) return
+  commitCompDrag(cd, placed)
+}
+
+/**
+ * Commit a valid move (the origin is already live in the model): wires
+ * soldered to the moved pins follow them, each stretched wire redrawing as a
+ * single straight segment. Wires soldered elsewhere, via tips and mid-span
+ * passes keep their drawn path — that soldering simply ends.
+ */
+function commitCompDrag(cd: CompDrag, placed: PlacedComponent): void {
+  endCompDrag()
+  const design = workspace.activeDesign
+  const libComp = design
+    ? library.components.find((c) => c.guid === placed.guid)
+    : undefined
+  if (!design || !libComp) return
+  const before = placedGeometry(libComp, { ...placed, x: cd.orig.x, y: cd.orig.y }).pins
+  const after = placedGeometry(libComp, placed).pins
+  const remap = new Map<string, { x: number; y: number }>()
+  for (let i = 0; i < before.length; i++) {
+    remap.set(`${before[i].x},${before[i].y}`, { x: after[i].x, y: after[i].y })
+  }
+  design.wires = relocateWireEnds(design.wires, remap)
+}
+
+/** Story 8.7: Escape mid-move puts the component back where it started. */
+function cancelCompDrag(): void {
+  const cd = compDrag
+  if (!cd) return
+  endCompDrag()
+  const placed = workspace.activeDesign?.board.components.find((c) => c.id === cd.id)
+  if (!placed) return
+  placed.x = cd.orig.x
+  placed.y = cd.orig.y
+}
+
 onBeforeUnmount(() => {
   window.removeEventListener('mousemove', onNodeDragMove)
   window.removeEventListener('mouseup', onNodeDragUp)
+  window.removeEventListener('mousemove', onCompDragMove)
+  window.removeEventListener('mouseup', onCompDragUp)
 })
 </script>
 
@@ -854,6 +993,7 @@ onBeforeUnmount(() => {
         :highlight-key="ui.hoverNetKey"
         @wire-press="onWirePress"
         @node-drag="onNodeDrag"
+        @comp-drag="onCompDrag"
       />
     </div>
     <div
@@ -881,6 +1021,7 @@ onBeforeUnmount(() => {
         :highlight-key="ui.hoverNetKey"
         @wire-press="onWirePress"
         @node-drag="onNodeDrag"
+        @comp-drag="onCompDrag"
       />
     </div>
   </div>
