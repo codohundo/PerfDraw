@@ -1,0 +1,136 @@
+{
+  "components": [
+    {
+      "guid": "b7e2c4a1-9d3f-4f6a-8b2c-1e5d7a9c3e01",
+      "name": "PIC18F56Q71 Curiosity Nano",
+      "description": "Microchip PIC18F56Q71 Curiosity Nano board edge connectors: two 28-pin columns in pinout order (debugger/power pins near the USB end, then all I/O ports). Stylized footprint, 0.1\" pitch.",
+      "category": ["ICs", "Boards"],
+      "deleted": false,
+      "outline": [
+        { "x": -1, "y": -1 },
+        { "x": 8, "y": -1 },
+        { "x": 8, "y": 28 },
+        { "x": -1, "y": 28 }
+      ],
+      "pins": [
+        { "x": 0, "y": 0, "name": "NC", "number": 1 }, { "x": 7, "y": 0, "name": "VBUS", "number": 29 },
+        { "x": 0, "y": 1, "name": "ID", "number": 2 }, { "x": 7, "y": 1, "name": "VOFF", "number": 30 },
+        { "x": 0, "y": 2, "name": "CDC RX", "number": 3 }, { "x": 7, "y": 2, "name": "DBG3", "number": 31 },
+        { "x": 0, "y": 3, "name": "CDC TX", "number": 4 }, { "x": 7, "y": 3, "name": "DBG0", "number": 32 },
+        { "x": 0, "y": 4, "name": "DBG1", "number": 5 }, { "x": 7, "y": 4, "name": "GND", "number": 33 },
+        { "x": 0, "y": 5, "name": "DBG2", "number": 6 }, { "x": 7, "y": 5, "name": "VTG", "number": 34 },
+        { "x": 0, "y": 6, "name": "RC0", "number": 7 }, { "x": 7, "y": 6, "name": "RA3", "number": 35 },
+        { "x": 0, "y": 7, "name": "RC1", "number": 8 }, { "x": 7, "y": 7, "name": "RB3", "number": 36 },
+        { "x": 0, "y": 8, "name": "RC4", "number": 9 }, { "x": 7, "y": 8, "name": "RB2", "number": 37 },
+        { "x": 0, "y": 9, "name": "RC3", "number": 10 }, { "x": 7, "y": 9, "name": "RB1", "number": 38 },
+        { "x": 0, "y": 10, "name": "RC2", "number": 11 }, { "x": 7, "y": 10, "name": "RB0", "number": 39 },
+        { "x": 0, "y": 11, "name": "RC5", "number": 12 }, { "x": 7, "y": 11, "name": "RA4", "number": 40 },
+        { "x": 0, "y": 12, "name": "RC6", "number": 13 }, { "x": 7, "y": 12, "name": "RA2", "number": 41 },
+        { "x": 0, "y": 13, "name": "RA5", "number": 14 }, { "x": 7, "y": 13, "name": "RA1", "number": 42 },
+        { "x": 0, "y": 14, "name": "GND", "number": 15 }, { "x": 7, "y": 14, "name": "GND", "number": 43 },
+        { "x": 0, "y": 15, "name": "RD0", "number": 16 }, { "x": 7, "y": 15, "name": "RF7", "number": 44 },
+        { "x": 0, "y": 16, "name": "RD1", "number": 17 }, { "x": 7, "y": 16, "name": "RF6", "number": 45 },
+        { "x": 0, "y": 17, "name": "RD2", "number": 18 }, { "x": 7, "y": 17, "name": "RF5", "number": 46 },
+        { "x": 0, "y": 18, "name": "RD3", "number": 19 }, { "x": 7, "y": 18, "name": "RF4", "number": 47 },
+        { "x": 0, "y": 19, "name": "RD4", "number": 20 }, { "x": 7, "y": 19, "name": "RF3", "number": 48 },
+        { "x": 0, "y": 20, "name": "RD5", "number": 21 }, { "x": 7, "y": 20, "name": "RF2", "number": 49 },
+        { "x": 0, "y": 21, "name": "RD6", "number": 22 }, { "x": 7, "y": 21, "name": "RF1", "number": 50 },
+        { "x": 0, "y": 22, "name": "RD7", "number": 23 }, { "x": 7, "y": 22, "name": "RF0", "number": 51 },
+        { "x": 0, "y": 23, "name": "GND", "number": 24 }, { "x": 7, "y": 23, "name": "GND", "number": 52 },
+        { "x": 0, "y": 24, "name": "RB4", "number": 25 }, { "x": 7, "y": 24, "name": "RE0", "number": 53 },
+        { "x": 0, "y": 25, "name": "RB5", "number": 26 }, { "x": 7, "y": 25, "name": "RE1", "number": 54 },
+        { "x": 0, "y": 26, "name": "RA6", "number": 27 }, { "x": 7, "y": 26, "name": "RE2", "number": 55 },
+        { "x": 0, "y": 27, "name": "RA7", "number": 28 }, { "x": 7, "y": 27, "name": "RC7", "number": 56 }
+      ]
+    },
+    {
+      "guid": "c9d1e3f5-a7b9-4c2d-9e4f-6a8b0c2d4e62",
+      "name": "Momentary Switch 3x3",
+      "description": "3x3 square momentary normally-open switch, one pin per corner. Pressing connects the left pin pair to the right pin pair: two parallel SPST poles, one per side.",
+      "category": ["Discrete", "Switches"],
+      "deleted": false,
+      "outline": [
+        { "x": -0.5, "y": -0.5 },
+        { "x": 2.5, "y": -0.5 },
+        { "x": 2.5, "y": 2.5 },
+        { "x": -0.5, "y": 2.5 }
+      ],
+      "pins": [
+        { "x": 0, "y": 0, "name": "1", "number": 1 },
+        { "x": 0, "y": 2, "name": "2", "number": 2 },
+        { "x": 2, "y": 0, "name": "3", "number": 3 },
+        { "x": 2, "y": 2, "name": "4", "number": 4 }
+      ]
+    },
+    {
+      "guid": "d0e2f4a6-c8b9-4d3e-8f5a-7b9c1d3e5f73",
+      "name": "Header 2",
+      "description": "Single-row 2-pin header, 0.1\" pitch",
+      "category": ["Connectors", "Headers"],
+      "deleted": false,
+      "outline": [
+        { "x": -0.5, "y": -0.5 },
+        { "x": 0.5, "y": -0.5 },
+        { "x": 0.5, "y": 1.5 },
+        { "x": -0.5, "y": 1.5 }
+      ],
+      "pins": [
+        { "x": 0, "y": 0, "name": "1", "number": 1 },
+        { "x": 0, "y": 1, "name": "2", "number": 2 }
+      ]
+    },
+    {
+      "guid": "e1f3a5b7-c9d0-4e4f-9a6b-8c0d2e4f6a84",
+      "name": "Header 6",
+      "description": "Single-row 6-pin header, 0.1\" pitch",
+      "category": ["Connectors", "Headers"],
+      "deleted": false,
+      "outline": [
+        { "x": -0.5, "y": -0.5 },
+        { "x": 0.5, "y": -0.5 },
+        { "x": 0.5, "y": 5.5 },
+        { "x": -0.5, "y": 5.5 }
+      ],
+      "pins": [
+        { "x": 0, "y": 0, "name": "1", "number": 1 },
+        { "x": 0, "y": 1, "name": "2", "number": 2 },
+        { "x": 0, "y": 2, "name": "3", "number": 3 },
+        { "x": 0, "y": 3, "name": "4", "number": 4 },
+        { "x": 0, "y": 4, "name": "5", "number": 5 },
+        { "x": 0, "y": 5, "name": "6", "number": 6 }
+      ]
+    },
+    {
+      "guid": "f2a4b6c8-d0e1-4f5a-8b7c-9d1e3f5a7b95",
+      "name": "NHD-0216SZW-BB5_Rev1C",
+      "description": "Newhaven 2x16 character display, 17 tall x 48 wide in pad spaces, with 16 pins along the bottom edge one space in from the border, starting five spaces from the left.",
+      "category": ["Displays"],
+      "refPrefix": "DS",
+      "deleted": false,
+      "outline": [
+        { "x": -1, "y": -1 },
+        { "x": 48, "y": -1 },
+        { "x": 48, "y": 17 },
+        { "x": -1, "y": 17 }
+      ],
+      "pins": [
+        { "x": 5, "y": 16, "name": "1", "number": 1 },
+        { "x": 6, "y": 16, "name": "2", "number": 2 },
+        { "x": 7, "y": 16, "name": "3", "number": 3 },
+        { "x": 8, "y": 16, "name": "4", "number": 4 },
+        { "x": 9, "y": 16, "name": "5", "number": 5 },
+        { "x": 10, "y": 16, "name": "6", "number": 6 },
+        { "x": 11, "y": 16, "name": "7", "number": 7 },
+        { "x": 12, "y": 16, "name": "8", "number": 8 },
+        { "x": 13, "y": 16, "name": "9", "number": 9 },
+        { "x": 14, "y": 16, "name": "10", "number": 10 },
+        { "x": 15, "y": 16, "name": "11", "number": 11 },
+        { "x": 16, "y": 16, "name": "12", "number": 12 },
+        { "x": 17, "y": 16, "name": "13", "number": 13 },
+        { "x": 18, "y": 16, "name": "14", "number": 14 },
+        { "x": 19, "y": 16, "name": "15", "number": 15 },
+        { "x": 20, "y": 16, "name": "16", "number": 16 }
+      ]
+    }
+  ]
+}
