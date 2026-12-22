@@ -429,6 +429,38 @@ footprint on the opposite side goes too), and any wires connected to its pins ar
 — but the nets themselves are not deleted (the remaining parts of the net stay), unless the whole
 net was selected for deletion.
 
+**Story 8.7 — Moving a placed component**
+As a user, I want to pick up a placed component and drop it at a new spot on the board, so that I
+can fix a layout mistake without deleting and re-placing it. The move follows the Story 5.3 rules:
+the component snaps to the 0.1" grid/pads, and a drop is refused — the component stays on the
+cursor for another try — if any of its pins would land on a pad occupied by another component's
+pin. A component never blocks itself: its own pins' current pads count as free, so sliding a DIP-14
+down one row is a legal move. Escape cancels the move and the component returns to where it
+started.
+
+Wires stretch to follow: for each affected wire, the end soldered to one of the component's pins
+(the chip end) relocates to that pin's new pad while the wire's other end stays put, and the wire
+redraws as a single straight segment from the new pin pad to that existing other end. Wires soldered
+to pads the component merely sat on — bare joints and wiring-tool connection pins — stay where they
+are, and a wire keeps its drawn path when a pin only sat mid-span under it (that soldering simply
+ends when the pin leaves). Moving and re-routing the wires themselves is covered by Story 8.8.
+
+**Story 8.8 — Editing wire geometry**
+As a user, I want to grab a drawn wire's corners and ends and drag them to new pads, and to change
+a selected wire's routing, so that I can re-route copper without erasing and redrawing it.
+
+In select mode, corners that carry no pin — via corners (Story 6.6), Manhattan bends and wire ends
+that are not on a pin — show a small grab node, so they are easy to spot and grab. Dragging a node
+snaps to pad centres like placement does and moves that point to the pad under the cursor: the wire
+redraws from the new position using its own routing property, and the moved point keeps its kind —
+a via stays an unsoldered corner, a joint solders to its new pad, a bend becomes a new bend. A click
+without dragging keeps the pin-highlight behaviour (Story 8.3), and Escape cancels a drag in
+progress, restoring the wire's original shape. Re-routing is undoable (see Story 2.2).
+
+When exactly one wire is selected, the toolbar's list area shows that wire's properties — routing,
+bend order, size and colour — and changing one edits the selected wire and redraws it immediately.
+With nothing selected, Select's list area stays empty (Story 9.2).
+
 ---
 
 ### Epic 9 — Toolbar
@@ -486,6 +518,17 @@ part type and pin count — shown alongside the net list in the toolbar, so that
 is on the board at a glance and find a part by its reference designator without hunting around
 the pad grid. Hovering a row highlights that component on both board panes, the same pattern as
 the net list (Story 7.3).
+
+**Story 9.6 — Board trimming**
+As a user, I want to trim an oversized board down to my design, so that the layout has no wasted
+margin. A "Shrink to fit" action shrinks the board until the design's bounding box — the leftmost,
+topmost, rightmost and bottommost used pad point (component pins, connection pins and wire
+endpoints) — sits flush with the board edges: leftmost in the first column, topmost in the first
+row, rightmost in the last column, bottommost in the last row; everything placed moves with the
+trim so the design keeps its shape. A second option trims the board from any single side (left,
+right, top or bottom) while the other three edges stay put; the look and interaction of that
+option are TBD. (Distinct from the Story 9.4 size inputs, which resize the board and leave
+out-of-bounds items alone.)
 
 ---
 
