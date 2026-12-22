@@ -1,24 +1,26 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import NetList from './NetList.vue'
 import { useUiStore } from '../stores/ui'
 import { useWorkspaceStore } from '../stores/workspace'
-import { useDesignNets } from '../composables/useDesignNets'
 import { WIRE_PALETTE, type WireRouting, type WireSize } from '../model/wire'
 
 /**
- * Left toolbar (Epic 9, Story 9.1): tools along the top — Select, Wire, Nets
- * and Settings — with a list area below showing one section at a time: the
- * active board tool's own settings (wire properties; Select has none), the
- * net list (Story 7.3, moved here from the old right-hand panel), or the
- * settings section (board size, Story 9.4, plus the app preferences that
- * used to live in the PerfDraw menu, Story 8.1). The four buttons light
- * exclusively: picking one clears the others. Opening Nets or Settings also
- * bumps out of wire mode, so board clicks while a list is open don't draw
- * wires.
+ * Left toolbar (Epic 9, Story 9.1): three exclusive states — Select, Wire
+ * and Settings — with a list area below showing the active state's own
+ * settings: wire properties for the wire tool, board size plus app
+ * preferences (Story 9.4/8.1) for Settings, nothing for Select. The net list
+ * (Story 7.3) sits at the bottom of this toolbar, always visible and taking
+ * about a third of its height. Settings bumps out of wire mode, so board
+ * clicks while settings are open don't draw wires.
  */
 const ui = useUiStore()
 const workspace = useWorkspaceStore()
-const { rows, setName } = useDesignNets()
+
+/** Capitalize a wire size for display ("tiny" → "Tiny"). */
+function sizeLabel(s: WireSize): string {
+  return s.charAt(0).toUpperCase() + s.slice(1)
+}
 
 const colors = Object.keys(WIRE_PALETTE)
 const sizes: WireSize[] = ['tiny', 'small', 'medium', 'large']
@@ -36,9 +38,8 @@ const MAX_BOARD = 250
 
 const board = computed(() => workspace.activeDesign?.board ?? null)
 
-/** Which tool button is lit — exactly one, at all times. */
-const litTool = computed<'select' | 'wire' | 'nets' | 'settings'>(() => {
-  if (ui.toolbarPanel === 'nets') return 'nets'
+/** Which state button is lit — exactly one, at all times. */
+const litTool = computed<'select' | 'wire' | 'settings'>(() => {
   if (ui.toolbarPanel === 'settings') return 'settings'
   return ui.mode
 })
@@ -61,14 +62,6 @@ function onSizeChange(which: 'width' | 'height', event: Event): void {
   b[which] = Math.min(MAX_BOARD, n)
   input.value = String(b[which])
 }
-
-/** Epic 8 (Story 8.3): a pinned wire keeps its net's row highlighted. */
-const pinnedNetKey = computed(() => {
-  const p = ui.pinned
-  if (!p || p.kind !== 'wire') return null
-  const row = rows.value.find((r) => r.net.wireIds.includes(p.id))
-  return row ? row.key : null
-})
 
 function onHighlightChange(event: Event): void {
   ui.setShiftToHighlight((event.target as HTMLInputElement).checked)
@@ -98,19 +91,10 @@ function onHighlightChange(event: Event): void {
       </button>
       <button
         class="tool"
-        :class="{ on: litTool === 'nets' }"
-        :aria-pressed="litTool === 'nets'"
-        title="Show the net list"
-        @click="ui.toggleToolbarPanel('nets')"
-      >
-        Nets
-      </button>
-      <button
-        class="tool"
         :class="{ on: litTool === 'settings' }"
         :aria-pressed="litTool === 'settings'"
         title="Settings — board size and app preferences"
-        @click="ui.toggleToolbarPanel('settings')"
+        @click="ui.openSettings()"
       >
         Settings
       </button>
@@ -143,7 +127,7 @@ function onHighlightChange(event: Event): void {
             :aria-pressed="ui.wireSize === s"
             @click="ui.setWireSize(s)"
           >
-            {{ s }}
+            {{ sizeLabel(s) }}
           </button>
         </div>
 
@@ -163,39 +147,6 @@ function onHighlightChange(event: Event): void {
             />
           </div>
         </div>
-      </template>
-
-      <!-- Net list (Story 7.3): every net of the active design, renameable
-           here; hovering a row highlights the net on both panes. -->
-      <template v-else-if="litTool === 'nets'">
-        <div class="group">
-          <span class="group-label">Nets ({{ rows.length }})</span>
-        </div>
-        <p v-if="rows.length === 0" class="hint">
-          No nets yet. Draw a wire between two points to create one.
-        </p>
-        <ul v-else class="net-list">
-          <li
-            v-for="row in rows"
-            :key="row.key"
-            class="net-row"
-            :class="{ active: ui.hoverNetKey === row.key || pinnedNetKey === row.key }"
-            @mouseenter="ui.setHoverNetKey(row.key)"
-            @mouseleave="ui.setHoverNetKey(null)"
-          >
-            <input
-              class="net-name"
-              :value="row.name"
-              spellcheck="false"
-              aria-label="Net name"
-              @change="setName(row.key, ($event.target as HTMLInputElement).value.trim())"
-            />
-            <span class="net-points">
-              <template v-if="row.points.length">{{ row.points.join(' ') }}</template>
-              <template v-else>via-only run</template>
-            </span>
-          </li>
-        </ul>
       </template>
 
       <!-- Settings: board size (Story 9.4) + app preferences (Story 8.1). -->
@@ -237,12 +188,15 @@ function onHighlightChange(event: Event): void {
         </div>
       </template>
     </div>
+
+    <!-- Net list (Story 7.3): always visible at the bottom of the toolbar. -->
+    <NetList />
   </div>
 </template>
 
 <style scoped>
 .toolbar {
-  width: 144px;
+  width: 173px;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
@@ -253,7 +207,7 @@ function onHighlightChange(event: Event): void {
   user-select: none;
 }
 
-/* The four tool buttons: a single full-width column, lit exclusively
+/* The three state buttons: a single full-width column, lit exclusively
    (Story 9.1). */
 .tools {
   display: grid;
@@ -346,52 +300,6 @@ function onHighlightChange(event: Event): void {
 .swatch.on {
   outline: 2px solid #fff;
   outline-offset: 1px;
-}
-
-/* Net list rows (Story 7.3), compacted for the toolbar width. */
-.net-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.net-row {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 4px;
-  border-radius: 5px;
-  border: 1px solid transparent;
-}
-
-.net-row.active {
-  background: rgba(120, 150, 255, 0.18);
-  border-color: rgba(120, 150, 255, 0.5);
-}
-
-.net-name {
-  width: 100%;
-  box-sizing: border-box;
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  border-radius: 4px;
-  background: rgba(255, 255, 255, 0.06);
-  color: #fff;
-  font-size: 11px;
-  padding: 3px 5px;
-}
-
-.net-name:focus {
-  outline: 1px solid rgba(255, 255, 255, 0.4);
-}
-
-.net-points {
-  color: rgba(255, 255, 255, 0.45);
-  font-size: 10px;
-  padding: 0 2px;
-  word-break: break-all;
 }
 
 .size-input {

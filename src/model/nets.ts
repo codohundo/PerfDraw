@@ -1,4 +1,4 @@
-import { pointOnPath, wirePath, type Wire } from './wire'
+import { pointOnPath, wirePath, type Wire, type WirePoint } from './wire'
 
 /**
  * Net tracking (Epic 7.1). A net is everything electrically connected:
@@ -225,4 +225,179 @@ export function netPointLabels(net: Net, pinLabel: (pin: NetPin) => string | nul
  */
 export function netListText(entries: Array<{ name: string; points: string[] }>): string {
   return entries.map((e) => `${e.name}: ${e.points.join(' ')}`.trimEnd()).join('\n')
+}
+
+/**
+ * One display segment of a net: a pair of soldered points joined by copper.
+ * Each end carries a pin label when its pad has a pin, or null when the end
+ * is a bare soldered joint — the net list renders null as a red X.
+ */
+export interface NetSegment {
+  a: string | null
+  b: string | null
+}
+
+/** A soldered point along a wire's path, with its display label. */
+interface SolderPoint {
+  x: number
+  y: number
+  /** Pin label, or null for a bare soldered joint (rendered as X). */
+  label: string | null
+  /** Distance along the path from the wire's first endpoint. */
+  d: number
+}
+
+/** Distance along a polyline from its start to the point on it nearest (x, y). */
+function distAlongPath(pts: WirePoint[], x: number, y: number): number {
+  let acc = 0
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const a = pts[i]
+    const b = pts[i + 1]
+    const segLen = Math.abs(b.x - a.x) + Math.abs(b.y - a.y)
+    // The point is collinear on this leg (pointOnPath already passed).
+    if (
+      x >= Math.min(a.x, b.x) &&
+      x <= Math.max(a.x, b.x) &&
+      y >= Math.min(a.y, b.y) &&
+      y <= Math.max(a.y, b.y)
+    ) {
+      return acc + Math.abs(x - a.x) + Math.abs(y - a.y)
+    }
+    acc += segLen
+  }
+  return acc
+}
+
+/**
+ * Display segments for a net (net-list tweak): the net's copper as pairs of
+ * soldered points. Each wire contributes its soldered points in path order —
+ * its endpoints when they solder (a joint always; a via only when the pad
+ * carries a pin) plus every pin soldered mid-span, so a wire crossing a pin
+ * splits into (a, pin), (pin, b). Wires chained through a bare via pad (the
+ * wire keeps going; the corner is routing, not a junction) merge into one
+ * run, and the corner itself is not shown.
+ *
+ * `labelOfPad` returns the pin label on a pad, or null when the pad has no
+ * pin — a bare joint end then becomes a null segment end (a red X).
+ */
+export function netSegments(
+  net: Net,
+  wires: Wire[],
+  labelOfPad: (x: number, y: number) => string | null,
+): NetSegment[] {
+  const inNet = new Set(net.wireIds)
+  const ws = wires.filter((w) => inNet.has(w.id))
+
+  // Soldered points per wire, ordered along the path (end1 -> end2).
+  const points: SolderPoint[][] = ws.map((w) => {
+    const path = wirePath(w.x1, w.y1, w.x2, w.y2, w.routing, w.bend)
+    const end = (x: number, y: number, via: boolean, d: number): SolderPoint | null => {
+      const label = labelOfPad(x, y)
+      if (label !== null) return { x, y, label, d } // pin on the pad: soldered
+      if (!via) return { x, y, label: null, d } // bare joint: X end
+      return null // via over a bare pad: pass-through, not a junction
+    }
+    const list: SolderPoint[] = []
+    const a = end(w.x1, w.y1, w.via1 === true, 0)
+    if (a) list.push(a)
+    for (const p of net.pins) {
+      if ((p.x === w.x1 && p.y === w.y1) || (p.x === w.x2 && p.y === w.y2)) continue
+      if (!pointOnPath(path, p.x, p.y)) continue
+      const label = labelOfPad(p.x, p.y)
+      if (label === null) continue
+      list.push({ x: p.x, y: p.y, label, d: distAlongPath(path, p.x, p.y) })
+    }
+    const b = end(w.x2, w.y2, w.via2 === true, distAlongPath(path, w.x2, w.y2))
+    if (b) list.push(b)
+    return list.sort((m, n) => m.d - n.d)
+  })
+
+  // Wire ends whose via passes over a bare pad: the links of a run.
+  const passEnds = new Map<string, Array<{ i: number; end: 0 | 1 }>>()
+  const addPass = (x: number, y: number, i: number, end: 0 | 1): void => {
+    const key = padKey(x, y)
+    const list = passEnds.get(key)
+    if (list) list.push({ i, end })
+    else passEnds.set(key, [{ i, end }])
+  }
+  ws.forEach((w, i) => {
+    if (w.via1 && labelOfPad(w.x1, w.y1) === null) addPass(w.x1, w.y1, i, 0)
+    if (w.via2 && labelOfPad(w.x2, w.y2) === null) addPass(w.x2, w.y2, i, 1)
+  })
+
+  // Walk each run, orienting wires so the points read along the copper, and
+  // emit consecutive pairs. (Three or more wire ends at one bare pad branch
+  // the run; the walk then chains them in discovery order.)
+  const used = new Set<number>()
+  const segments: NetSegment[] = []
+  for (let start = 0; start < ws.length; start++) {
+    if (used.has(start)) continue
+    used.add(start)
+    const runPts: SolderPoint[] = []
+    let cur = start
+    let prevEnd: 0 | 1 | null = null
+    let first = true
+    for (;;) {
+      const w = ws[cur]
+      const pass0 = w.via1 === true && labelOfPad(w.x1, w.y1) === null
+      const pass1 = w.via2 === true && labelOfPad(w.x2, w.y2) === null
+      let list = points[cur]
+      if (!first && prevEnd === 1) list = [...list].reverse()
+      else if (first && pass0 && !pass1) list = [...list].reverse()
+      runPts.push(...list)
+      let next: { i: number; end: 0 | 1 } | null = null
+      for (const end of [0, 1] as const) {
+        if (next) break
+        const key = padKey(end === 0 ? w.x1 : w.x2, end === 0 ? w.y1 : w.y2)
+        for (const e of passEnds.get(key) ?? []) {
+          if (e.i !== cur && !used.has(e.i)) {
+            next = e
+            break
+          }
+        }
+      }
+      if (!next) break
+      used.add(next.i)
+      prevEnd = next.end
+      first = false
+      cur = next.i
+    }
+    // A run may end at a bare via tip: the wire stops there without soldering
+    // to anything (e.g. a chain interrupted by Escape). The tip is the end of
+    // the copper, so it shows as a bare (X) point — unless the run has no
+    // soldered points at all, which stays "no junctions".
+    const last = ws[cur]
+    const dangling = (end: 0 | 1): boolean => {
+      const via = end === 0 ? last.via1 === true : last.via2 === true
+      if (!via) return false
+      const x = end === 0 ? last.x1 : last.x2
+      const y = end === 0 ? last.y1 : last.y2
+      if (labelOfPad(x, y) !== null) return false
+      // Only dangling when no other wire's end continues through the pad.
+      return !ws.some((w, i) => i !== cur && ((w.x1 === x && w.y1 === y) || (w.x2 === x && w.y2 === y)))
+    }
+    if (runPts.length > 0) {
+      // The walk orients every wire entry-first, so a run's dangling bare end
+      // is always the tail: the last wire's end opposite the entry — or, for
+      // a lone wire, whichever end dangles (a lone wire drawn end0-first with
+      // a bare end0 was reversed by the walk, so its tail is still end0).
+      const tailDangles =
+        prevEnd === null
+          ? dangling(0) || dangling(1) // lone wire: either end may dangle
+          : dangling(prevEnd === 0 ? 1 : 0)
+      if (tailDangles) {
+        const end: 0 | 1 = prevEnd === null ? (dangling(0) ? 0 : 1) : prevEnd === 0 ? 1 : 0
+        runPts.push({
+          x: end === 0 ? last.x1 : last.x2,
+          y: end === 0 ? last.y1 : last.y2,
+          label: null,
+          d: Number.MAX_SAFE_INTEGER,
+        })
+      }
+    }
+    for (let i = 0; i + 1 < runPts.length; i++) {
+      segments.push({ a: runPts[i].label, b: runPts[i + 1].label })
+    }
+  }
+  return segments
 }

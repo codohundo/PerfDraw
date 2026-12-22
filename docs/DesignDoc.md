@@ -349,12 +349,19 @@ Names persist with the design (layout file + localStorage).
 As a user, I want a side panel listing all nets, where each net's name is shown and can be
 edited, so that I can review and name the connections without hunting around the board.
 
-Implemented: the "Nets" button on the left toolbar (Story 9.1) shows the net list in the
-toolbar's list area below the tools, listing every net of the active design with an editable name
-(blank falls back to the automatic name, Story 7.4) and its connection points — pin labels
-(`U0-1`) where a component pin sits, pad coordinates otherwise. The list and the export share one
-net computation (`useDesignNets`), so they can never disagree. (The list used to be a right-hand
-panel beside the board; it moved into the toolbar.)
+Implemented: the net list sits at the bottom of the left toolbar — always visible, taking about a
+third of the toolbar's height and scrolling when the list is longer — listing every net of the
+active design with an editable name (blank falls back to the automatic name, Story 7.4). Each
+net's copper shows as pairs of soldered points — `(TP5-1,TP6-1),(TP6-1,U0-3)` — a pad carrying a
+pin by its pin label, a bare soldered joint as a red X. A wire soldered to a pin mid-span splits
+into two pairs at that pin, and wires chained through a bare via corner merge into one run: the
+corner is routing, not a junction, so the list shows electrical junctions only. A wire that ends
+at a bare via — soldered to nothing (e.g. an unfinished chain abandoned with Escape) — shows the
+pin it starts from and a red X at its free end. The list and the
+export share one net computation (`useDesignNets`), so they can never disagree; the text export
+(Story 7.2) keeps the flat connection-point list. (The list used to be a right-hand panel beside
+the board, then a toolbar section you opened with a button; it is now pinned to the toolbar
+bottom.)
 
 Highlighting is two-way: hovering a net row lights up that net on both board panes, and hovering
 a wire, connection pin, or component pin on the board highlights its row in the list. The
@@ -432,14 +439,15 @@ settings for the active tool at the bottom, so that tool switching and configura
 within reach.
 
 Implemented: the left toolbar is a vertical column on the left edge of the working area (left of
-both board panes, full height from under the tab bar to the window bottom). At the top sit four
-tool buttons in a single full-width column — Select, Wire, Nets and Settings — which light
-exclusively: picking one clears the others. Below the tools, a list area shows one section at a time: the wire tool's
-properties (routing, size, colour; Select has none), the net list (Story 7.3), or the settings
-section (board size, Story 9.4, plus app preferences like "Shift to highlight", Story 8.1).
-Opening Nets or Settings also bumps out of wire mode, so board clicks while a list is open don't
-draw wires. The former horizontal settings bar and its mode-toggle button
-are gone — mode switching is the Select/Wire tool buttons (Story 8.3).
+both board panes, full height from under the tab bar to the window bottom). At the top sit three
+state buttons in a single full-width column — Select, Wire and Settings — which light exclusively:
+picking one clears the others. Below the tools, a list area shows the active state's settings: the
+wire tool's properties (routing, size, colour), or the settings section (board size, Story 9.4,
+plus app preferences like "Shift to highlight", Story 8.1); Select has none. Settings bumps out of
+wire mode, so board clicks while settings are open don't draw wires. The net list (Story 7.3)
+sits at the bottom of the toolbar — always visible, taking about a third of the toolbar's height
+and scrolling when needed. The former horizontal settings bar and its mode-toggle button are gone
+— mode switching is the Select/Wire buttons (Story 8.3).
 
 **Story 9.2 — Select tool**
 As a user, I want a select tool used for selecting and moving drawn items (it has no settings), so
@@ -471,6 +479,13 @@ highlight", Story 8.1 — the PerfDraw menu that used to hold them is gone). Boa
 the active design's board immediately. Shrinking does not delete or move items outside the new
 bounds — they stay part of the design, and auto-expansion on placement (Story 3.3) still applies;
 the view re-clamps to the new board.
+
+**Story 9.5 — Component list**
+As a user, I want a list of the components placed on the active design — reference designator,
+part type and pin count — shown alongside the net list in the toolbar, so that I can review what
+is on the board at a glance and find a part by its reference designator without hunting around
+the pad grid. Hovering a row highlights that component on both board panes, the same pattern as
+the net list (Story 7.3).
 
 ---
 

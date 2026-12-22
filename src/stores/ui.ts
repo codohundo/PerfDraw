@@ -88,21 +88,19 @@ export const useUiStore = defineStore('ui', () => {
 
   // Story 9.1: the toolbar's bottom list area shows one section at a time —
   // 'none' (the active board tool's own settings: wire properties, or nothing
-  // for Select), 'nets' (the net list, Story 7.3) or 'settings' (board size,
-  // Story 9.4, plus the app preferences that used to live in the PerfDraw
-  // menu, Story 8.1). Opening Nets or Settings also bumps out of wire mode,
-  // so board clicks while a list is open don't draw wires. Session-only, like
+  // for Select) or 'settings' (board size, Story 9.4, plus the app preferences
+  // that used to live in the PerfDraw menu, Story 8.1). The net list (Story
+  // 7.3) is no longer a toolbar section — it lives in the always-visible
+  // strip at the bottom of the window. Settings is one of three exclusive
+  // states (Select / Wire / Settings): opening it bumps out of wire mode, so
+  // board clicks while settings are open don't draw wires. Session-only, like
   // the hover state.
-  const toolbarPanel = ref<'none' | 'nets' | 'settings'>('none')
+  const toolbarPanel = ref<'none' | 'settings'>('none')
 
-  function toggleToolbarPanel(panel: 'nets' | 'settings'): void {
-    if (toolbarPanel.value === panel) {
-      toolbarPanel.value = 'none'
-      return
-    }
-    toolbarPanel.value = panel
+  function openSettings(): void {
+    toolbarPanel.value = 'settings'
     // The only other mode is select; bumping out of wire keeps board clicks
-    // from drawing wires while the net list or settings are open.
+    // from drawing wires while the settings are open.
     mode.value = 'select'
   }
 
@@ -227,7 +225,7 @@ export const useUiStore = defineStore('ui', () => {
     activeMenu,
     setActiveMenu,
     toolbarPanel,
-    toggleToolbarPanel,
+    openSettings,
     hoverNetKey,
     setHoverNetKey,
     hoverWireId,

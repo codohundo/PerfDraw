@@ -9,7 +9,8 @@ const workspace = useWorkspaceStore()
 <template>
   <template v-if="workspace.activeDesign">
     <!-- Story 9.1: the toolbar owns the left edge of the working area, with
-         the board panes to its right; the net list lives in the toolbar. -->
+         the board panes to its right; the net list (Story 7.3) lives at the
+         bottom of the toolbar. -->
     <div class="design-body">
       <Toolbar />
       <BoardWorkspace />

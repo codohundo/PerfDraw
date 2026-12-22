@@ -4,8 +4,10 @@ import {
   computeNets,
   netKey,
   netPointLabels,
+  netSegments,
   type Net,
   type NetPin,
+  type NetSegment,
 } from '../model/nets'
 import { isPinPart } from '../model/component'
 import { useLibraryStore } from '../stores/library'
@@ -26,6 +28,12 @@ export interface NetRow {
    * component pin, `(x, y)` for plain pads (Story 7.3 tweak).
    */
   points: string[]
+  /**
+   * The net's copper as pairs of soldered points for the net list: a pin
+   * label where a pad has a pin, null for a bare joint (rendered as a red
+   * X). Via corners where the wire keeps going are not shown.
+   */
+  segments: NetSegment[]
 }
 
 export function useDesignNets() {
@@ -105,12 +113,24 @@ export function useDesignNets() {
       const ref = refOf.get(p.componentId)
       return ref ? `${ref}-${p.pinNumber}` : null
     }
-    return nets.value.map((net, i) => ({
-      net,
-      key: netKey(net),
-      name: names[netKey(net)] || autoName(net, i, refOf, wirePinIds),
-      points: netPointLabels(net, pinLabel),
-    }))
+    const wires = design?.wires ?? []
+    return nets.value.map((net, i) => {
+      // Pad -> pin label for segment ends; a pad with no pin gets null (a
+      // red X). Several pins on one pad: the first in net order wins.
+      const labelsByPad = new Map<string, string>()
+      for (const p of net.pins) {
+        const label = pinLabel(p)
+        const key = `${p.x},${p.y}`
+        if (label !== null && !labelsByPad.has(key)) labelsByPad.set(key, label)
+      }
+      return {
+        net,
+        key: netKey(net),
+        name: names[netKey(net)] || autoName(net, i, refOf, wirePinIds),
+        points: netPointLabels(net, pinLabel),
+        segments: netSegments(net, wires, (x, y) => labelsByPad.get(`${x},${y}`) ?? null),
+      }
+    })
   })
 
   /** Rename a net; an empty name drops back to the automatic one. */
