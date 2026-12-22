@@ -448,7 +448,7 @@ too), sorted by reference designator, then pin number — e.g. U0-1. A net whose
 wire-derived TPs is named after its first one (e.g. TP5-1); only a net with no pins at all falls
 back to "Net N". A user-given name always wins, and the export uses the same names.
 
-**Story 7.5 — Net list filter** (not implemented)
+**Story 7.5 — Net list filter** (implemented)
 As a user, I want a filter checkbox in the net list title area so that I can hide nets that are
 not soldered to anything and focus on real connections. The net list's title row ("Nets",
 Story 7.3) gains a right-justified control: the label "filter" with the checkbox to the right of
@@ -458,6 +458,17 @@ at its listed pads or pins, so only degenerate wires drop out. When unchecked, a
 This is display-only: the hidden nets stay in the design, still export (Story 7.2) and still
 highlight from the board, and their custom names persist; hovering such a wire on the board
 simply finds no visible row to light up.
+
+Implemented: the "Nets" title row carries a right-justified "filter" label with the checkbox to
+its right (session-only state, reset per page load). A joint is where two copper ends meet, so
+the filter keeps a net only when it has at least two soldered points: its joint pads (`NetPad.via`
+is true exactly when the net touches a pad only through unsoldered wire ends) and its pins,
+maxed rather than summed because a pin sits on its pad — two wires crossing at one pin-carrying
+pad are two points on one pad and stay. Isolated component pins (one-point nets, which the list
+labels "No soldered junctions") and chains dangling off a bare via drop out; the filter reuses
+the net computation and can never disagree with the list's red X's. The header count and the
+empty-state message follow the visible rows ("No nets match the filter." when the filter hides
+everything that exists). Export, board highlighting and net names are untouched.
 
 ---
 
@@ -500,9 +511,20 @@ pins rings on its pins; clicking the same item again unpins it, clicking another
 the pin, and clicking empty board or a pad clears it. In wire mode, clicks behave as before
 (Story 6.1, including tap-in).
 
-**Story 8.4 — Multi-select with Ctrl** (not implemented)
+**Story 8.4 — Multi-select with Ctrl** (implemented)
 As a user, I want holding Ctrl while clicking to add more wires, nets, or components to the
 selection, so that I can work with several items at once.
+
+Implemented: the pinned selection is a list. Ctrl/Cmd-click on a wire (either the wire itself or
+its grab node), a component, or a net list row toggles that item in or out of the selection,
+keeping the rest; a plain click still swaps to the single clicked item or clears when it is
+already pinned. Every selected item stays highlighted — all pinned components ring their pins
+(both panes), and the first net-shaped entry (a net row pin, or a pinned wire's net) keeps the
+whole-net highlight while the others ring their own items. Delete/Backspace/D removes the whole
+selection in one go — wires take their wiring pins, nets take their wires and names, components
+take their soldered wires — recorded as a single undo entry, so one Ctrl+Z restores the batch.
+The toolbar's wire properties (Story 8.8) show the first pinned wire when the selection holds
+one. Ctrl+click is listed in the hints bar (Story 1.4).
 
 **Story 8.5 — Delete the selection** (implemented)
 As a user, I want pressing Delete to remove all currently selected wires, nets, and components, so

@@ -36,13 +36,14 @@ const bends: Array<{ key: ManhattanBend; label: string }> = [
 ]
 
 /**
- * Story 8.8: when exactly one wire is pinned (select mode), the list area
- * shows that wire's properties — changing one edits the selected wire and
- * redraws it immediately. Null when nothing (or something else) is pinned.
+ * Story 8.8: when a wire is pinned (select mode), the list area shows that
+ * wire's properties — changing one edits the selected wire and redraws it
+ * immediately. With a multi-selection (Story 8.4) it shows the first wire in
+ * the selection; null when no wire is pinned.
  */
 const pinnedWire = computed(() => {
-  const p = ui.pinned
-  if (!p || p.kind !== 'wire') return null
+  const p = ui.pinned.find((s) => s.kind === 'wire')
+  if (!p) return null
   return workspace.activeDesign?.wires.find((w) => w.id === p.id) ?? null
 })
 

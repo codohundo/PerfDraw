@@ -925,7 +925,7 @@ function onNodeDragMove(event: MouseEvent): void {
   }
 }
 
-function onNodeDragUp(): void {
+function onNodeDragUp(event: MouseEvent): void {
   const finished = nodeDrag
   nodeDrag = null
   window.removeEventListener('mousemove', onNodeDragMove)
@@ -933,10 +933,11 @@ function onNodeDragUp(): void {
   if (!finished) return
   if (!finished.moved) {
     // Story 8.8: a click without dragging keeps the pin-highlight behaviour
-    // (Story 8.3) — unless the wire was deleted mid-press.
+    // (Story 8.3) — unless the wire was deleted mid-press. Story 8.4:
+    // Ctrl/Cmd-click adds the wire to the selection.
     const design = workspace.activeDesign
     if (design?.wires.some((wire) => wire.id === finished.wireId)) {
-      ui.togglePinned({ kind: 'wire', id: finished.wireId })
+      ui.togglePinned({ kind: 'wire', id: finished.wireId }, event.ctrlKey || event.metaKey)
     }
   }
 }
@@ -1029,15 +1030,16 @@ function onCompDragMove(event: MouseEvent): void {
   placed.y = spot.y - cd.offY
 }
 
-function onCompDragUp(): void {
+function onCompDragUp(event: MouseEvent): void {
   const cd = compDrag
   if (!cd) return
   const design = workspace.activeDesign
   const placed = design?.board.components.find((c) => c.id === cd.id)
   if (!cd.moved) {
-    // A press without travel is a click: pin/unpin the component (8.3).
+    // A press without travel is a click: pin/unpin the component (8.3);
+    // Ctrl/Cmd-click adds it to the selection (Story 8.4).
     endCompDrag()
-    if (placed) ui.togglePinned({ kind: 'component', id: cd.id })
+    if (placed) ui.togglePinned({ kind: 'component', id: cd.id }, event.ctrlKey || event.metaKey)
     return
   }
   if (!design || !placed) {

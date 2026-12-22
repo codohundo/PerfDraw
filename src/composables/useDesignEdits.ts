@@ -78,57 +78,63 @@ export function useDesignEdits() {
    * Delete the pinned selection (Story 8.5, wires in Story 8.6). Returns
    * whether anything was removed. A component goes from both panes at once —
    * the bottom view is a mirror of the same instance — taking the wires
-   * soldered to its pins with it.
+   * soldered to its pins with it. Story 8.4: the selection may hold several
+   * items; they all go, as one undo entry.
    */
   function deletePinned(): boolean {
-    const sel = ui.pinned
     const design = workspace.activeDesign
-    if (!sel || !design) return false
-    if (sel.kind === 'wire') {
-      if (!design.wires.some((w) => w.id === sel.id)) return false
-      history.record(design)
-      deleteWires(new Set([sel.id]))
-      ui.setPinned(null)
-      return true
-    }
-    if (sel.kind === 'net') {
-      const row = rows.value.find((r) => r.key === sel.id)
-      if (!row) return false
-      history.record(design)
-      deleteWires(new Set(row.net.wireIds))
-      delete design.netNames[sel.id]
-      ui.setPinned(null)
-      return true
-    }
-    // Component (Story 8.6): the instance leaves both panes at once, and so
-    // do the wires soldered to its pins — a wire counts as connected when a
-    // JOINT endpoint sits on a pad the component carries a pin on (rotation
-    // included, via placedGeometry). Via tips pass through unsoldered, and a
-    // pin that only sat mid-span under a wire does not delete it either:
-    // that soldering simply ends when the pin leaves. Nets are never deleted
-    // outright here — remaining wires keep their net, and a net that loses
-    // every wire vanishes on its own, custom name included.
-    const index = design.board.components.findIndex((c) => c.id === sel.id)
-    if (index === -1) return false
-    const placed = design.board.components[index]
-    const doomed = new Set<string>()
-    const libComp = library.components.find((c) => c.guid === placed.guid)
-    if (libComp) {
-      const pinPads = new Set(
-        placedGeometry(libComp, placed).pins.map((p) => `${p.x},${p.y}`),
-      )
-      for (const w of design.wires) {
-        const startSoldered = !w.via1 && pinPads.has(`${w.x1},${w.y1}`)
-        const endSoldered = !w.via2 && pinPads.has(`${w.x2},${w.y2}`)
-        if (startSoldered || endSoldered) doomed.add(w.id)
-      }
-    }
+    if (!design || ui.pinned.length === 0) return false
+    // Only entries that still exist count; a stale pin deletes nothing.
+    const live = ui.pinned.filter((sel) => {
+      if (sel.kind === 'wire') return design.wires.some((w) => w.id === sel.id)
+      if (sel.kind === 'net') return rows.value.some((r) => r.key === sel.id)
+      return design.board.components.some((c) => c.id === sel.id)
+    })
+    if (live.length === 0) return false
+    // One snapshot for the whole batch: a single Ctrl+Z brings it all back.
     history.record(design)
-    design.board.components.splice(index, 1)
-    deleteWires(doomed)
-    const live = new Set(rows.value.map((r) => r.key))
+    for (const sel of live) {
+      if (sel.kind === 'wire') {
+        deleteWires(new Set([sel.id]))
+        continue
+      }
+      if (sel.kind === 'net') {
+        const row = rows.value.find((r) => r.key === sel.id)
+        if (!row) continue
+        deleteWires(new Set(row.net.wireIds))
+        delete design.netNames[sel.id]
+        continue
+      }
+      // Component (Story 8.6): the instance leaves both panes at once, and so
+      // do the wires soldered to its pins — a wire counts as connected when a
+      // JOINT endpoint sits on a pad the component carries a pin on (rotation
+      // included, via placedGeometry). Via tips pass through unsoldered, and a
+      // pin that only sat mid-span under a wire does not delete it either:
+      // that soldering simply ends when the pin leaves. Nets are never deleted
+      // outright here — remaining wires keep their net, and a net that loses
+      // every wire vanishes on its own, custom name included.
+      const index = design.board.components.findIndex((c) => c.id === sel.id)
+      if (index === -1) continue
+      const placed = design.board.components[index]
+      const doomed = new Set<string>()
+      const libComp = library.components.find((c) => c.guid === placed.guid)
+      if (libComp) {
+        const pinPads = new Set(
+          placedGeometry(libComp, placed).pins.map((p) => `${p.x},${p.y}`),
+        )
+        for (const w of design.wires) {
+          const startSoldered = !w.via1 && pinPads.has(`${w.x1},${w.y1}`)
+          const endSoldered = !w.via2 && pinPads.has(`${w.x2},${w.y2}`)
+          if (startSoldered || endSoldered) doomed.add(w.id)
+        }
+      }
+      design.board.components.splice(index, 1)
+      deleteWires(doomed)
+    }
+    // Custom names of nets that lost every wire go with them.
+    const surviving = new Set(rows.value.map((r) => r.key))
     for (const key of Object.keys(design.netNames)) {
-      if (!live.has(key)) delete design.netNames[key]
+      if (!surviving.has(key)) delete design.netNames[key]
     }
     ui.setPinned(null)
     return true

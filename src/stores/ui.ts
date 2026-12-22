@@ -170,19 +170,30 @@ export const useUiStore = defineStore('ui', () => {
 
   // Epic 8, Story 8.3: the pinned selection — kept highlighted after the
   // mouse moves away. Clicking another item swaps it; clicking empty space
-  // clears it. Session-only, like the hover state.
-  const pinned = ref<BoardSelection | null>(null)
+  // clears it. Story 8.4: the selection is a LIST — Ctrl/Cmd-click adds or
+  // removes items — and session-only, like the hover state.
+  const pinned = ref<BoardSelection[]>([])
 
+  /** Replace the whole selection (null clears it) — plain clicks pick one. */
   function setPinned(sel: BoardSelection | null): void {
-    pinned.value = sel
+    pinned.value = sel ? [sel] : []
   }
 
-  /** Click toggles: same item unpins, another item swaps the pin. */
-  function togglePinned(sel: BoardSelection): void {
-    pinned.value =
-      pinned.value && pinned.value.kind === sel.kind && pinned.value.id === sel.id
-        ? null
-        : sel
+  /**
+   * Click behaviour: a plain click toggles like before — same item unpins,
+   * another item swaps the pin (replacing the whole selection). With Ctrl or
+   * Cmd held the item toggles in or out of the selection, keeping the rest
+   * (Story 8.4).
+   */
+  function togglePinned(sel: BoardSelection, additive = false): void {
+    const isSame = (s: BoardSelection): boolean => s.kind === sel.kind && s.id === sel.id
+    if (!additive) {
+      pinned.value = pinned.value.some(isSame) ? [] : [sel]
+      return
+    }
+    const i = pinned.value.findIndex(isSame)
+    if (i === -1) pinned.value.push(sel)
+    else pinned.value.splice(i, 1)
   }
 
   // The board mode (Epic 8): 'wire' draws wires on click (the historic

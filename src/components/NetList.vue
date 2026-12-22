@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useDesignNets } from '../composables/useDesignNets'
 import { useUiStore } from '../stores/ui'
 
@@ -18,17 +18,40 @@ import { useUiStore } from '../stores/ui'
 const { rows, setName } = useDesignNets()
 const ui = useUiStore()
 
+// Story 7.5: the "filter" checkbox hides nets with no soldered joints — and
+// a joint is where TWO copper ends meet. The net's soldered points are its
+// joint pads (a pad touched through a via tip is not soldered) and its pins;
+// a pin sits ON its pad, so the two views are maxed, not summed — an
+// isolated component pin is ONE soldered point (hidden), while two wires
+// crossing at one pin-carrying pad are two points on one pad (kept). Chains
+// dangling off a bare via drop out; anything with a real connection stays.
+// Display only: hidden nets stay in the design, still export and still
+// highlight.
+const filterUnsoldered = ref(false)
+const visibleRows = computed(() =>
+  filterUnsoldered.value
+    ? rows.value.filter(
+        (r) =>
+          Math.max(r.net.pins.length, r.net.pads.filter((p) => !p.via).length) >= 2,
+      )
+    : rows.value,
+)
+
 /**
  * Epic 8 (Story 8.3): a pinned wire keeps its net's row highlighted; a net
- * pinned from its own row (Story 8.5) highlights itself.
+ * pinned from its own row (Story 8.5) highlights itself. With a
+ * multi-selection (Story 8.4) the first net-shaped entry wins.
  */
 const pinnedNetKey = computed(() => {
-  const p = ui.pinned
-  if (!p) return null
-  if (p.kind === 'net') return p.id
-  if (p.kind !== 'wire') return null
-  const row = rows.value.find((r) => r.net.wireIds.includes(p.id))
-  return row ? row.key : null
+  for (const p of ui.pinned) {
+    if (p.kind === 'net') return p.id
+  }
+  for (const p of ui.pinned) {
+    if (p.kind !== 'wire') continue
+    const row = rows.value.find((r) => r.net.wireIds.includes(p.id))
+    if (row) return row.key
+  }
+  return null
 })
 </script>
 
@@ -36,22 +59,29 @@ const pinnedNetKey = computed(() => {
   <section class="net-list" aria-label="Net list">
     <div class="net-head">
       <span class="net-title">Nets</span>
-      <span class="net-count">{{ rows.length }}</span>
+      <span class="net-count">{{ visibleRows.length }}</span>
+      <!-- Story 7.5: right-justified filter — label first, checkbox to its right. -->
+      <label class="net-filter">
+        filter
+        <input type="checkbox" v-model="filterUnsoldered" aria-label="Filter out nets with no soldered joints" />
+      </label>
     </div>
 
-    <p v-if="rows.length === 0" class="net-empty">
-      No nets yet. Draw a wire between two points to create one.
+    <p v-if="visibleRows.length === 0" class="net-empty">
+      {{ rows.length === 0
+        ? 'No nets yet. Draw a wire between two points to create one.'
+        : 'No nets match the filter.' }}
     </p>
 
     <ul v-else class="net-rows">
       <li
-        v-for="row in rows"
+        v-for="row in visibleRows"
         :key="row.key"
         class="net-row"
         :class="{ active: ui.hoverNetKey === row.key || pinnedNetKey === row.key }"
         @mouseenter="ui.setHoverNetKey(row.key)"
         @mouseleave="ui.setHoverNetKey(null)"
-        @click="ui.togglePinned({ kind: 'net', id: row.key })"
+        @click="ui.togglePinned({ kind: 'net', id: row.key }, $event.ctrlKey || $event.metaKey)"
       >
         <input
           class="net-name"
@@ -101,6 +131,22 @@ const pinnedNetKey = computed(() => {
 .net-count {
   color: rgba(255, 255, 255, 0.5);
   font-size: 10px;
+}
+
+/* Story 7.5: "filter" label with the checkbox to its right, pushed to the
+   right edge of the title row. */
+.net-filter {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.net-filter input {
+  accent-color: #7896ff;
 }
 
 .net-empty {

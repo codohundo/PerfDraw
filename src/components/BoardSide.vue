@@ -404,7 +404,8 @@ function onWireMouseDown(wireId: string, event: MouseEvent): void {
   if (library.pendingComponent) return
   event.stopPropagation()
   if (ui.mode === 'select') {
-    ui.togglePinned({ kind: 'wire', id: wireId })
+    // Story 8.4: Ctrl/Cmd-click adds the wire to the selection.
+    ui.togglePinned({ kind: 'wire', id: wireId }, event.ctrlKey || event.metaKey)
     return
   }
   emit('wire-press', wireId, mySide, event)
@@ -426,23 +427,35 @@ function onCompMouseDown(id: string, event: MouseEvent): void {
 
 /**
  * Epic 8: a pinned wire keeps its whole net highlighted (Story 8.3); a net
- * pinned from its net-list row highlights itself (Story 8.5).
+ * pinned from its net-list row highlights itself (Story 8.5). With a
+ * multi-selection (Story 8.4) the first net-shaped entry wins the highlight —
+ * the other pins still ring their own items.
  */
 const pinnedNetKey = computed(() => {
-  const p = ui.pinned
-  if (!p) return null
-  if (p.kind === 'net') return p.id
-  if (p.kind !== 'wire') return null
-  const net = nets.value.find((n) => n.wireIds.includes(p.id))
-  return net ? netKey(net) : null
+  for (const p of ui.pinned) {
+    if (p.kind === 'net') return p.id
+  }
+  for (const p of ui.pinned) {
+    if (p.kind !== 'wire') continue
+    const net = nets.value.find((n) => n.wireIds.includes(p.id))
+    if (net) return netKey(net)
+  }
+  return null
 })
 
-/** Epic 8: a pinned component keeps its pins ringed (Story 8.3). */
+/**
+ * Epic 8: a pinned component keeps its pins ringed (Story 8.3); Story 8.4
+ * rings every pinned component's pins on this side.
+ */
 const pinnedCompPins = computed(() => {
-  const p = ui.pinned
-  if (!p || p.kind !== 'component') return null
-  const d = drawn.value.find((c) => c.id === p.id)
-  return d ? d.pins.map((pin) => ({ x: pin.x, y: pin.y })) : null
+  const ids = new Set(ui.pinned.filter((p) => p.kind === 'component').map((p) => p.id))
+  if (ids.size === 0) return null
+  const pins: { x: number; y: number }[] = []
+  for (const d of drawn.value) {
+    if (!ids.has(d.id)) continue
+    for (const pin of d.pins) pins.push({ x: pin.x, y: pin.y })
+  }
+  return pins.length > 0 ? pins : null
 })
 
 /** The hover highlight falls back to the pinned one when nothing is hovered. */
