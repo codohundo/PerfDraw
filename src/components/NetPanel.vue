@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { useDesignNets } from '../composables/useDesignNets'
 import { useUiStore } from '../stores/ui'
 
@@ -11,6 +12,17 @@ import { useUiStore } from '../stores/ui'
  */
 const { rows, setName } = useDesignNets()
 const ui = useUiStore()
+
+/**
+ * Epic 8 (Story 8.3): a pinned wire keeps its net's row highlighted while
+ * the selection lasts, alongside the hover highlight.
+ */
+const pinnedNetKey = computed(() => {
+  const p = ui.pinned
+  if (!p || p.kind !== 'wire') return null
+  const row = rows.value.find((r) => r.net.wireIds.includes(p.id))
+  return row ? row.key : null
+})
 </script>
 
 <template>
@@ -29,7 +41,7 @@ const ui = useUiStore()
         v-for="row in rows"
         :key="row.key"
         class="net-row"
-        :class="{ active: ui.hoverNetKey === row.key }"
+        :class="{ active: ui.hoverNetKey === row.key || pinnedNetKey === row.key }"
         @mouseenter="ui.setHoverNetKey(row.key)"
         @mouseleave="ui.setHoverNetKey(null)"
       >

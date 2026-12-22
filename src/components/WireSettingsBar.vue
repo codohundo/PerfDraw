@@ -21,7 +21,18 @@ const routings: Array<{ key: WireRouting; label: string }> = [
 <template>
   <div class="wire-bar">
     <div class="group">
-      <span class="group-label">Wire</span>
+      <!-- Epic 8: the mode toggle. Click to switch between wire mode (clicks
+           draw wires) and select mode (clicks pin the highlight); Escape also
+           returns to select mode. -->
+      <button
+        class="mode-btn"
+        :class="{ on: ui.mode === 'wire' }"
+        :aria-pressed="ui.mode === 'wire'"
+        :title="ui.mode === 'wire' ? 'Wire mode — click to switch to select mode' : 'Select mode — click to switch to wire mode'"
+        @click="ui.toggleMode()"
+      >
+        {{ ui.mode === 'wire' ? 'Wire' : 'Select' }}
+      </button>
       <div class="seg">
         <button
           v-for="r in routings"
@@ -100,6 +111,26 @@ const routings: Array<{ key: WireRouting; label: string }> = [
 
 .group-label {
   color: rgba(255, 255, 255, 0.5);
+}
+
+.mode-btn {
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 5px;
+  background: none;
+  color: rgba(255, 255, 255, 0.7);
+  font-size: 12px;
+  padding: 3px 9px;
+  cursor: pointer;
+  min-width: 48px;
+}
+
+.mode-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.mode-btn.on {
+  background: rgba(120, 150, 255, 0.35);
+  color: #fff;
 }
 
 .seg {

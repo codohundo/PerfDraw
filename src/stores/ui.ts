@@ -18,6 +18,7 @@ import {
  */
 
 const WIRE_DEFAULTS_KEY = 'perfdraw:wire-defaults'
+const SETTINGS_KEY = 'perfdraw:settings'
 
 interface StoredWireDefaults {
   color: string
@@ -47,6 +48,37 @@ function loadWireDefaults(): StoredWireDefaults {
   }
 }
 
+/**
+ * Application settings (PerfDraw menu). `shiftToHighlight` (Epic 8) flips
+ * what a plain hover highlights: unchecked highlights the whole net, checked
+ * highlights just the segment under the cursor — holding Shift flips either
+ * way. Persisted like the wire defaults.
+ */
+interface StoredSettings {
+  shiftToHighlight: boolean
+}
+
+function loadSettings(): StoredSettings {
+  const fallback: StoredSettings = { shiftToHighlight: false }
+  try {
+    const raw = localStorage.getItem(SETTINGS_KEY)
+    if (!raw) return fallback
+    const p = JSON.parse(raw) as Partial<StoredSettings> | null
+    if (!p || typeof p !== 'object') return fallback
+    return {
+      shiftToHighlight: p.shiftToHighlight === true,
+    }
+  } catch {
+    return fallback
+  }
+}
+
+/** What is selected/pinned on the board (Epic 8, Story 8.3). */
+export interface BoardSelection {
+  kind: 'wire' | 'component'
+  id: string
+}
+
 export const useUiStore = defineStore('ui', () => {
   const activeMenu = ref<string | null>(null)
 
@@ -68,6 +100,56 @@ export const useUiStore = defineStore('ui', () => {
 
   function setHoverNetKey(key: string | null): void {
     hoverNetKey.value = key
+    // The two highlight targets are mutually exclusive.
+    if (key !== null) hoverWireId.value = null
+  }
+
+  // Epic 8: with "shift to highlight" on, a plain hover highlights just the
+  // wire segment under the cursor (its id), instead of its whole net.
+  const hoverWireId = ref<string | null>(null)
+
+  function setHoverWireId(id: string | null): void {
+    hoverWireId.value = id
+    if (id !== null) hoverNetKey.value = null
+  }
+
+  // Epic 8: whether Shift is currently held, so hovering can react while it
+  // is pressed (session-only; refreshed by the board workspace's key
+  // listeners).
+  const shiftHeld = ref(false)
+
+  function setShiftHeld(held: boolean): void {
+    shiftHeld.value = held
+  }
+
+  // Epic 8, Story 8.3: the pinned selection — kept highlighted after the
+  // mouse moves away. Clicking another item swaps it; clicking empty space
+  // clears it. Session-only, like the hover state.
+  const pinned = ref<BoardSelection | null>(null)
+
+  function setPinned(sel: BoardSelection | null): void {
+    pinned.value = sel
+  }
+
+  /** Click toggles: same item unpins, another item swaps the pin. */
+  function togglePinned(sel: BoardSelection): void {
+    pinned.value =
+      pinned.value && pinned.value.kind === sel.kind && pinned.value.id === sel.id
+        ? null
+        : sel
+  }
+
+  // The board mode (Epic 8): 'wire' draws wires on click (the historic
+  // behaviour), 'select' clicks select/pin items instead. The Wire button in
+  // the settings bar toggles it; Escape also returns to select mode.
+  const mode = ref<'wire' | 'select'>('wire')
+
+  function setMode(m: 'wire' | 'select'): void {
+    mode.value = m
+  }
+
+  function toggleMode(): void {
+    mode.value = mode.value === 'wire' ? 'select' : 'wire'
   }
 
   const stored = loadWireDefaults()
@@ -105,6 +187,24 @@ export const useUiStore = defineStore('ui', () => {
     saveWireDefaults()
   }
 
+  // --- Settings (PerfDraw menu) ---
+  const settings = loadSettings()
+  const shiftToHighlight = ref<boolean>(settings.shiftToHighlight)
+
+  function saveSettings(): void {
+    try {
+      const payload: StoredSettings = { shiftToHighlight: shiftToHighlight.value }
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(payload))
+    } catch {
+      // Storage unavailable — the preference just won't persist.
+    }
+  }
+
+  function setShiftToHighlight(on: boolean): void {
+    shiftToHighlight.value = on
+    saveSettings()
+  }
+
   return {
     activeMenu,
     setActiveMenu,
@@ -112,11 +212,23 @@ export const useUiStore = defineStore('ui', () => {
     toggleNetPanel,
     hoverNetKey,
     setHoverNetKey,
+    hoverWireId,
+    setHoverWireId,
+    shiftHeld,
+    setShiftHeld,
+    pinned,
+    setPinned,
+    togglePinned,
+    mode,
+    setMode,
+    toggleMode,
     wireColor,
     wireSize,
     wireRouting,
     setWireColor,
     setWireSize,
     setWireRouting,
+    shiftToHighlight,
+    setShiftToHighlight,
   }
 })

@@ -115,6 +115,31 @@ export function wirePath(
       ]
 }
 
+/**
+ * Whether a point lies on a wire's drawn path: collinear with — and inside
+ * the bounding box of — one of the path's segments. Pad coordinates are grid
+ * integers, so the collinearity test (cross product) is exact. A wire is
+ * copper lying on the board, so every pad along its path that carries a pin
+ * is soldered to the wire there (net rule, Epic 8 follow-up).
+ */
+export function pointOnPath(pts: WirePoint[], x: number, y: number): boolean {
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const a = pts[i]
+    const b = pts[i + 1]
+    const cross = (b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x)
+    if (cross !== 0) continue
+    if (
+      x >= Math.min(a.x, b.x) &&
+      x <= Math.max(a.x, b.x) &&
+      y >= Math.min(a.y, b.y) &&
+      y <= Math.max(a.y, b.y)
+    ) {
+      return true
+    }
+  }
+  return false
+}
+
 /** Resolve a palette key to its hex (unknown keys fall back to gray). */
 export function wireColorHex(color: string): string {
   return WIRE_PALETTE[color] ?? WIRE_PALETTE.gray

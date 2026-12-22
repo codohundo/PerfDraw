@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watchEffect } from 'vue'
 import {
   lowestPinOffset,
   placedGeometry,
@@ -56,6 +56,15 @@ const props = defineProps<{
    * BOTH panes and the net list panel light up together. null clears it.
    */
   highlightKey: string | null
+}>()
+
+const emit = defineEmits<{
+  /**
+   * Epic 8: a left press landed on a wire in wire mode. The workspace
+   * solders the closest pad of that wire (joining the net) and starts a new
+   * chain from it.
+   */
+  (e: 'wire-press', wireId: string, side: 'top' | 'bottom', event: MouseEvent): void
 }>()
 
 const library = useLibraryStore()
@@ -141,6 +150,8 @@ interface DrawnWire {
   points: string
   stroke: string
   width: number
+  /** Invisible click/hover strip width — never thinner than the visible stroke. */
+  hitWidth: number
   seeThrough: boolean
 }
 
@@ -164,6 +175,7 @@ const drawnWires = computed<DrawnWire[]>(() =>
     points: pathPoints(w.x1, w.y1, w.x2, w.y2, w.routing, w.bend),
     stroke: wireColorHex(w.color),
     width: WIRE_SIZES[w.size],
+    hitWidth: Math.max(WIRE_SIZES[w.size], 0.8),
     seeThrough: w.side !== mySide,
   })),
 )
@@ -230,29 +242,123 @@ const netOfWire = computed(() => {
   return m
 })
 
-// Hovering a wire or a pin lights up the whole net it belongs to; the key
-// is shared through the ui store, so the other pane and the net list panel
-// highlight together (Story 7.3 two-way sync).
+// Epic 8 hover model: what a plain hover highlights depends on the
+// "shift to highlight" setting — unchecked lights up the whole net, checked
+// lights up just the segment under the cursor — and holding Shift flips
+// either way. The local hover refs react to Shift being pressed or released
+// mid-hover; the resulting target is shared through the ui store so the
+// other pane and the net list panel highlight together (Story 7.3 sync).
+const hoveredWire = ref<string | null>(null)
+const hoveredPad = ref<string | null>(null)
+
+watchEffect(() => {
+  const wireId = hoveredWire.value
+  if (wireId !== null) {
+    const net = netOfWire.value.get(wireId) ?? null
+    if (ui.shiftHeld === ui.shiftToHighlight) {
+      ui.setHoverNetKey(net ? netKey(net) : null)
+    } else {
+      ui.setHoverWireId(wireId)
+    }
+    return
+  }
+  const pad = hoveredPad.value
+  if (pad !== null) {
+    // A pad has no "segment": pad hover always shows the whole net.
+    const net =
+      nets.value.find(
+        (n) =>
+          n.pins.some((p) => `${p.x},${p.y}` === pad) ||
+          n.pads.some((p) => !p.via && `${p.x},${p.y}` === pad),
+      ) ?? null
+    ui.setHoverNetKey(net ? netKey(net) : null)
+    return
+  }
+  ui.setHoverNetKey(null)
+})
+
 function hoverWire(id: string | null): void {
-  const net = id ? netOfWire.value.get(id) ?? null : null
-  ui.setHoverNetKey(net ? netKey(net) : null)
+  hoveredWire.value = id
+  if (id !== null) hoveredPad.value = null
 }
 
 function hoverPad(pad: string | null): void {
-  const net = pad
-    ? nets.value.find(
-          (n) =>
-            n.pins.some((p) => `${p.x},${p.y}` === pad) ||
-            n.pads.some((p) => !p.via && `${p.x},${p.y}` === pad),
-        ) ?? null
-    : null
-  ui.setHoverNetKey(net ? netKey(net) : null)
+  hoveredPad.value = pad
+  if (pad !== null) hoveredWire.value = null
 }
+
+// --- Epic 8: select mode (Story 8.3) ---
+
+/**
+ * A left press on a wire: in select mode it pins/unpins the selection; in
+ * wire mode the workspace takes over (splice + chain start). While placing a
+ * component the click must reach the pane instead, so it is not intercepted.
+ */
+function onWireMouseDown(wireId: string, event: MouseEvent): void {
+  if (library.pendingComponent) return
+  event.stopPropagation()
+  if (ui.mode === 'select') {
+    ui.togglePinned({ kind: 'wire', id: wireId })
+    return
+  }
+  emit('wire-press', wireId, mySide, event)
+}
+
+/**
+ * A left press on a component: select mode pins/unpins it. Wire mode lets
+ * the click bubble to the pane so a wire starts on the nearest pad; placing
+ * a component also bubbles (the click places it).
+ */
+function onCompMouseDown(id: string, event: MouseEvent): void {
+  if (library.pendingComponent) return
+  if (ui.mode !== 'select') return
+  event.stopPropagation()
+  ui.togglePinned({ kind: 'component', id })
+}
+
+/** Epic 8: a pinned wire keeps its whole net highlighted (Story 8.3). */
+const pinnedNetKey = computed(() => {
+  const p = ui.pinned
+  if (!p || p.kind !== 'wire') return null
+  const net = nets.value.find((n) => n.wireIds.includes(p.id))
+  return net ? netKey(net) : null
+})
+
+/** Epic 8: a pinned component keeps its pins ringed (Story 8.3). */
+const pinnedCompPins = computed(() => {
+  const p = ui.pinned
+  if (!p || p.kind !== 'component') return null
+  const d = drawn.value.find((c) => c.id === p.id)
+  return d ? d.pins.map((pin) => ({ x: pin.x, y: pin.y })) : null
+})
+
+/** The hover highlight falls back to the pinned one when nothing is hovered. */
+const effectiveHighlightKey = computed(() => props.highlightKey ?? pinnedNetKey.value)
+
+/**
+ * Epic 8: the single-segment highlight — one wire plus its two endpoint
+ * pads, used when the hover targets the segment instead of the whole net.
+ */
+const segHi = computed(() => {
+  const id = ui.hoverWireId
+  if (!id) return null
+  const w = props.wires.find((wire) => wire.id === id)
+  const drawnWire = drawnWires.value.find((dw) => dw.id === id)
+  if (!w || !drawnWire) return null
+  return {
+    wire: drawnWire,
+    pads: [
+      { x: screenX(w.x1), y: w.y1, via: w.via1 === true },
+      { x: screenX(w.x2), y: w.y2, via: w.via2 === true },
+    ],
+  }
+})
 
 /** Screen-coordinate highlight bundle for the highlighted net. */
 const netHi = computed(() => {
-  if (!props.highlightKey) return null
-  const n = nets.value.find((net) => netKey(net) === props.highlightKey)
+  const key = effectiveHighlightKey.value
+  if (!key) return null
+  const n = nets.value.find((net) => netKey(net) === key)
   if (!n) return null
   return {
     wires: drawnWires.value.filter((w) => n.wireIds.includes(w.id)),
@@ -286,8 +392,21 @@ const netHi = computed(() => {
         :stroke-width="w.width"
         class="wire"
         :class="{ see: w.seeThrough }"
+      />
+
+      <!-- Epic 8: an invisible, wider strip rides on top of every wire so the
+           thin strokes stay easy to hover and click — a near miss used to fall
+           through to the board and start an unrelated wire instead of
+           tapping into this one. -->
+      <polyline
+        v-for="w in drawnWires"
+        :key="`hit-${w.id}`"
+        :points="w.points"
+        :stroke-width="w.hitWidth"
+        class="wire-hit"
         @mouseenter="hoverWire(w.id)"
         @mouseleave="hoverWire(null)"
+        @mousedown="onWireMouseDown(w.id, $event)"
       />
 
       <!-- Story 6.5: a connected wire end puts a single pin on its pad,
@@ -332,6 +451,36 @@ const netHi = computed(() => {
         />
       </g>
 
+      <!-- Epic 8: single-segment highlight (one wire + its endpoint pads) -->
+      <g v-if="segHi" class="net-hi">
+        <polyline
+          :points="segHi.wire.points"
+          :stroke-width="segHi.wire.width + 0.2"
+          class="net-wire"
+        />
+        <circle
+          v-for="p in segHi.pads"
+          :key="`sp${p.x}-${p.y}`"
+          :cx="p.x"
+          :cy="p.y"
+          r="0.45"
+          class="net-pad"
+          :class="{ via: p.via }"
+        />
+      </g>
+
+      <!-- Epic 8: a pinned component keeps its pins ringed -->
+      <g v-if="pinnedCompPins" class="net-hi">
+        <circle
+          v-for="(p, i) in pinnedCompPins"
+          :key="`pc${p.x}-${p.y}-${i}`"
+          :cx="p.x"
+          :cy="p.y"
+          r="0.4"
+          class="net-pin"
+        />
+      </g>
+
       <!-- rubber-band preview while drawing a wire -->
       <g v-if="previewDrawn" class="wire-preview">
         <polyline :points="previewDrawn.points" />
@@ -339,7 +488,13 @@ const netHi = computed(() => {
       </g>
 
       <!-- placed components: see-through first, then this side -->
-      <g v-for="d in drawn" :key="d.id" class="comp" :class="{ see: d.seeThrough }">
+      <g
+        v-for="d in drawn"
+        :key="d.id"
+        class="comp"
+        :class="{ see: d.seeThrough }"
+        @mousedown="onCompMouseDown(d.id, $event)"
+      >
         <polygon :points="d.outline" class="outline" />
         <circle
           v-for="(pin, i) in d.pins"
@@ -425,6 +580,17 @@ const netHi = computed(() => {
 
 .wire.see {
   opacity: 0.35;
+}
+
+/* Epic 8: the invisible click/hover strip. `pointer-events: stroke` makes it
+   respond regardless of paint, so a transparent stroke is enough — and the
+   round caps/joins keep the strip continuous around Manhattan corners. */
+.wire-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: stroke;
 }
 
 .wire-preview polyline {

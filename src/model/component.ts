@@ -79,6 +79,17 @@ function validPins(raw: LibraryFileComponent): boolean {
   return true
 }
 
+/**
+ * Epic 8: the wiring tool adds a soldered pin wherever a wire end lands on a
+ * pad that has no component pin yet, by placing an instance of a library part
+ * named "Pin" — so those pins get reference designators (TP0, TP1, …) and pin
+ * names (TP0-1) exactly like explicitly-placed pins. This is the set of
+ * library guids that count as "a pin the wiring tool adds".
+ */
+export function isPinPart(comp: Pick<LibraryComponent, 'name' | 'deleted'>): boolean {
+  return comp.name === 'Pin' && !comp.deleted
+}
+
 export function normalizeComponent(raw: LibraryFileComponent): LibraryComponent | null {
   if (!raw || typeof raw.guid !== 'string' || !raw.guid) return null
   if (typeof raw.name !== 'string' || !raw.name) return null

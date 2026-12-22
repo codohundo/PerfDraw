@@ -6,13 +6,15 @@ import {
   createDefaultBoard,
   fitPlacement,
   lowestPinOffset,
+  placedGeometry,
   type PlacedComponent,
   type Rotation,
 } from '../stores/board'
 import { useWorkspaceStore } from '../stores/workspace'
 import { useUiStore } from '../stores/ui'
-import { DEFAULT_WIRE_BEND, type ManhattanBend } from '../model/wire'
+import { DEFAULT_WIRE_BEND, wirePath, type ManhattanBend } from '../model/wire'
 import { defaultRefPrefix, nextRef } from '../model/refprefix'
+import { isPinPart } from '../model/component'
 
 /**
  * Dual-side board view (Story 3.1): top side left, bottom side right.
@@ -52,11 +54,22 @@ function ensureView(): View {
 
 const view = computed<View>(ensureView)
 watch(() => workspace.activeId, ensureView)
-// Nets belong to a design; drop any highlight when switching tabs.
+// Nets belong to a design; drop any highlight/pin when switching tabs.
 watch(
   () => workspace.activeId,
   () => {
     ui.setHoverNetKey(null)
+    ui.setPinned(null)
+  },
+)
+
+// Epic 8: switching to select mode ends a half-drawn chain — select-mode
+// clicks no longer commit segments, so a dangling rubber band would be a
+// dead end.
+watch(
+  () => ui.mode,
+  (m) => {
+    if (m === 'select') cancelWire()
   },
 )
 
@@ -80,12 +93,38 @@ function measure(): void {
 onMounted(() => {
   measure()
   window.addEventListener('resize', measure)
-  window.addEventListener('keydown', onEscape)
+  window.addEventListener('keydown', onKey)
+  window.addEventListener('keyup', onKey)
+  // If the window loses focus while Shift is down, the keyup never arrives —
+  // drop the held state so the hover setting doesn't stay inverted.
+  window.addEventListener('blur', onBlur)
 })
 onBeforeUnmount(() => {
   window.removeEventListener('resize', measure)
-  window.removeEventListener('keydown', onEscape)
+  window.removeEventListener('keydown', onKey)
+  window.removeEventListener('keyup', onKey)
+  window.removeEventListener('blur', onBlur)
 })
+
+/**
+ * Epic 8: track whether Shift is held (so hover highlighting can flip while
+ * the key is pressed) and let Escape leave wire mode. Shift key events only
+ * update the held flag; other keys fall through to the Escape handling.
+ */
+function onKey(event: KeyboardEvent): void {
+  if (event.key === 'Shift') {
+    ui.setShiftHeld(event.type === 'keydown')
+    return
+  }
+  // Escape acts on the press only — handling the release too would run the
+  // mode switch a second time (the first press may already have cancelled
+  // the placement/chain, making the release look like a bare mode switch).
+  if (event.key === 'Escape' && event.type === 'keydown') onEscape(event)
+}
+
+function onBlur(): void {
+  ui.setShiftHeld(false)
+}
 
 const MIN_ZOOM = 0.3
 const MAX_ZOOM = 40
@@ -201,6 +240,15 @@ function placeAt(side: 'top' | 'bottom', event: MouseEvent): void {
       defaultRefPrefix(comp),
     ),
   }
+  // One hole, one lead: if any pin of the component would land on a pad that
+  // already carries a pin (from any placed component, either side), the click
+  // does nothing at all — the part stays pending and the mode is unchanged,
+  // as if the click never happened. Checked before fitPlacement so a refused
+  // click leaves no trace, not even a grown board.
+  const geo = placedGeometry(comp, placed)
+  for (const p of geo.pins) {
+    if (padHasPin(design.board.components, p.x, p.y)) return
+  }
   // Story 3.3: keep it on the board, growing the board if needed.
   fitPlacement(design.board, placed, comp)
   design.board.components.push(placed)
@@ -211,12 +259,21 @@ function placeAt(side: 'top' | 'bottom', event: MouseEvent): void {
 }
 
 function onEscape(event: KeyboardEvent): void {
-  if (event.key === 'Escape' && library.pendingComponent) {
+  if (event.key !== 'Escape') return
+  let cancelled = false
+  if (library.pendingComponent) {
     library.setPending(null)
     ghost.top = null
     ghost.bottom = null
+    cancelled = true
   }
-  if (event.key === 'Escape' && wireFrom.value) cancelWire()
+  if (wireFrom.value) {
+    cancelWire()
+    cancelled = true
+  }
+  // Epic 8: with nothing to cancel, Escape also leaves wire mode — but only
+  // when the user meant to switch modes, not just to end a chain.
+  if (!cancelled && ui.mode === 'wire') ui.setMode('select')
 }
 
 // --- Epic 6: drawing wires (Stories 6.1/6.4) ---
@@ -277,6 +334,55 @@ watch(
 )
 
 /**
+ * Whether any placed component already has a pin on this pad. Pins are
+ * physical — one hole, one lead — so occupancy ignores which side a pin is
+ * drawn on: a top-side pin occupies the pad for the bottom side too. Covers
+ * every pin source: manually placed parts, wiring-tool pins, and component
+ * pins alike.
+ */
+function padHasPin(components: PlacedComponent[], x: number, y: number): boolean {
+  for (const placed of components) {
+    const comp = library.components.find((c) => c.guid === placed.guid)
+    if (!comp) continue
+    for (const p of placedGeometry(comp, placed).pins) {
+      if (p.x === x && p.y === y) return true
+    }
+  }
+  return false
+}
+
+/**
+ * Epic 8: a wire end the tool solders to a pad that carries no component pin
+ * gets a pin there — a placed instance of the library's "Pin" part — so it
+ * carries a reference designator (TP0, TP1, …) and a pin name (TP0-1) exactly
+ * like the pins of an explicitly placed component, and joins whatever net that
+ * pad touches. Idempotent: a pad that already has a pin (component pin or an
+ * earlier wiring pin) is left alone, so chains and re-taps don't pile up and
+ * pins never overlap.
+ */
+function ensureWirePin(x: number, y: number, side: 'top' | 'bottom'): void {
+  const design = workspace.activeDesign
+  if (!design) return
+  // Any pin already on this pad — a component pin or a wiring pin?
+  if (padHasPin(design.board.components, x, y)) return
+  const pinPart = library.components.find(isPinPart)
+  if (!pinPart) return // no "Pin" part in the library — nothing to name it with
+  const placed: PlacedComponent = {
+    id: crypto.randomUUID(),
+    guid: pinPart.guid,
+    side,
+    x,
+    y,
+    rotation: 0,
+    ref: nextRef(
+      design.board.components.map((c) => c.ref),
+      defaultRefPrefix(pinPart),
+    ),
+  }
+  design.board.components.push(placed)
+}
+
+/**
  * Commit the segment from the wire's start to `to`, then chain: the next
  * segment starts right here, so a run of clicks draws a connected polyline.
  * Escape ends the chain and the already-drawn segments stay. `via` marks the
@@ -302,6 +408,9 @@ function commitSegment(to: GhostSpot, via: boolean): void {
     ...(chainStartVia.value ? { via1: true } : {}),
     ...(via ? { via2: true } : {}),
   })
+  // Epic 8: a soldered end of this segment puts a named pin on a bare pad.
+  if (!chainStartVia.value) ensureWirePin(from.x, from.y, from.side)
+  if (!via) ensureWirePin(to.x, to.y, from.side)
   wireFrom.value = { side: from.side, x: to.x, y: to.y }
   wireCursor.value = to
   chainStartVia.value = via
@@ -335,6 +444,118 @@ function wireViaClick(side: 'top' | 'bottom', event: MouseEvent): void {
   const spot = pointFromEvent(side, event)
   if (spot.x === from.x && spot.y === from.y) return
   commitSegment(spot, true)
+}
+
+/**
+ * Epic 8: a left click on an existing wire (wire mode) solders the closest
+ * point on the wire and starts a new chain from it, so the user can tap into
+ * a run of copper without hunting for its ends. A mid-span tap splits the
+ * wire at the clicked pad — a connection pin lands exactly where the user
+ * clicked and both halves share it as a soldered joint, joining the wire's
+ * net. An endpoint tap solders that end (a via tip becomes a connection); a
+ * tap on a Manhattan bend splits the wire so the bend becomes the joint.
+ */
+function onWirePress(wireId: string, side: 'top' | 'bottom', event: MouseEvent): void {
+  const design = workspace.activeDesign
+  if (!design) return
+  const w = design.wires.find((wire) => wire.id === wireId)
+  if (!w) return
+  const p = pointFromEvent(side, event)
+  const pts = wirePath(w.x1, w.y1, w.x2, w.y2, w.routing, w.bend)
+  const idx = design.wires.indexOf(w)
+  // Closest point ON the wire: project the click onto every segment of the
+  // path. A tap near a vertex lands on the vertex (endpoint or Manhattan
+  // bend); a tap mid-span lands between vertices, on the wire itself.
+  let spot = pts[0]
+  let spotD = Infinity
+  let spotSeg = 0
+  let spotT = 0
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const a = pts[i]
+    const b = pts[i + 1]
+    const dx = b.x - a.x
+    const dy = b.y - a.y
+    const len2 = dx * dx + dy * dy
+    const t =
+      len2 === 0 ? 0 : Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2))
+    const qx = a.x + t * dx
+    const qy = a.y + t * dy
+    const d = (qx - p.x) ** 2 + (qy - p.y) ** 2
+    if (d < spotD) {
+      spotD = d
+      spot = { x: qx, y: qy }
+      spotSeg = i
+      spotT = t
+    }
+  }
+
+  // Split the wire at point J: J becomes a soldered joint shared by both
+  // halves; the original via flags stay on the outer ends.
+  const splitAt = (jx: number, jy: number): void => {
+    const base = {
+      side: w.side,
+      color: w.color,
+      size: w.size,
+      routing: w.routing,
+      ...(w.bend ? { bend: w.bend } : {}),
+    }
+    design.wires.splice(
+      idx,
+      1,
+      {
+        ...base,
+        id: crypto.randomUUID(),
+        x1: w.x1,
+        y1: w.y1,
+        x2: jx,
+        y2: jy,
+        ...(w.via1 ? { via1: true } : {}),
+      },
+      {
+        ...base,
+        id: crypto.randomUUID(),
+        x1: jx,
+        y1: jy,
+        x2: w.x2,
+        y2: w.y2,
+        ...(w.via2 ? { via2: true } : {}),
+      },
+    )
+  }
+
+  const isVertex = spotT === 0 || spotT === 1
+  const vertex = spotT === 1 ? pts[spotSeg + 1] : pts[spotSeg]
+  const isBend = pts.length === 3 && vertex === pts[1]
+  // A mid-span tap solders at the clicked pad (the click point snapped to the
+  // grid); a vertex tap solders at the vertex itself.
+  const tapX = isVertex || isBend ? vertex.x : Math.round(spot.x)
+  const tapY = isVertex || isBend ? vertex.y : Math.round(spot.y)
+  const tapAtStart = tapX === pts[0].x && tapY === pts[0].y
+  const tapAtEnd = tapX === w.x2 && tapY === w.y2
+
+  if (isBend) {
+    // The click landed on the bend: split the wire there so the bend becomes
+    // a soldered joint shared by both halves.
+    splitAt(vertex.x, vertex.y)
+  } else if (isVertex || tapAtStart || tapAtEnd) {
+    // An endpoint tap (or a mid-span tap that rounds onto an endpoint):
+    // solder the endpoint — a via tip becomes a connection at that pad.
+    if (tapAtStart) delete w.via1
+    else delete w.via2
+  } else {
+    // Mid-span tap: split the wire at the clicked pad so the new pin lands
+    // exactly where the user clicked and both halves share it as a joint.
+    splitAt(tapX, tapY)
+  }
+
+  // Epic 8: the soldered point is now a connection, so put a named pin on it
+  // (a bare pad gets a TP instance; a pad that already has a pin is left be).
+  ensureWirePin(tapX, tapY, side)
+
+  // Start the new chain on the soldered point (a left click connects).
+  wireFrom.value = { side, x: tapX, y: tapY }
+  wireCursor.value = { x: tapX, y: tapY }
+  chainStartVia.value = false
 }
 
 // --- Story 3.4: wheel zoom, anchored at the cursor ---
@@ -407,6 +628,12 @@ function onMouseDown(side: 'top' | 'bottom', event: MouseEvent): void {
     return
   }
   if (event.button === 0) {
+    // Epic 8: in select mode, a click that reaches the pane (empty board,
+    // pads, joint pins — items stop their own presses) clears the pin.
+    if (ui.mode === 'select') {
+      ui.setPinned(null)
+      return
+    }
     // Story 6.1: plain left clicks draw wires between perf points/pins.
     wireClick(side, event)
     return
@@ -480,6 +707,7 @@ onBeforeUnmount(() => {
         :wires="wires"
         :wire-preview="wirePreview"
         :highlight-key="ui.hoverNetKey"
+        @wire-press="onWirePress"
       />
     </div>
     <div
@@ -505,6 +733,7 @@ onBeforeUnmount(() => {
         :wires="wires"
         :wire-preview="wirePreview"
         :highlight-key="ui.hoverNetKey"
+        @wire-press="onWirePress"
       />
     </div>
   </div>

@@ -7,6 +7,7 @@ import {
   type Net,
   type NetPin,
 } from '../model/nets'
+import { isPinPart } from '../model/component'
 import { useLibraryStore } from '../stores/library'
 import { useWorkspaceStore } from '../stores/workspace'
 
@@ -56,15 +57,27 @@ export function useDesignNets() {
    * named after its first pin — `<ref>-<pinNumber>`, e.g. U0-1 — sorted by
    * reference designator first, pin number second. Wire-only nets fall back
    * to "Net N".
+   *
+   * Epic 8: pins the wiring tool adds (library parts named "Pin", e.g. TP0)
+   * are de-prioritised — a net containing a real component pin is named after
+   * that component, not a wiring pin. Only when a net has no real-component
+   * pin does a wiring pin name it.
    */
-  function autoName(net: Net, index: number, refOf: Map<string, string>): string {
-    if (net.pins.length > 0) {
-      const sorted = [...net.pins].sort((a, b) => {
-        const ra = refOf.get(a.componentId) ?? ''
-        const rb = refOf.get(b.componentId) ?? ''
-        return ra.localeCompare(rb, undefined, { numeric: true }) || a.pinNumber - b.pinNumber
-      })
-      const first = sorted[0]
+  function autoName(
+    net: Net,
+    index: number,
+    refOf: Map<string, string>,
+    wirePinIds: Set<string>,
+  ): string {
+    const byRef = (a: NetPin, b: NetPin): number => {
+      const ra = refOf.get(a.componentId) ?? ''
+      const rb = refOf.get(b.componentId) ?? ''
+      return ra.localeCompare(rb, undefined, { numeric: true }) || a.pinNumber - b.pinNumber
+    }
+    const real = net.pins.filter((p) => !wirePinIds.has(p.componentId))
+    const pool = real.length > 0 ? real : net.pins
+    if (pool.length > 0) {
+      const first = [...pool].sort(byRef)[0]
       const ref = refOf.get(first.componentId)
       if (ref) return `${ref}-${first.pinNumber}`
     }
@@ -75,7 +88,17 @@ export function useDesignNets() {
   const rows = computed<NetRow[]>(() => {
     const design = workspace.activeDesign
     const names = design?.netNames ?? {}
-    const refOf = new Map((design?.board.components ?? []).map((c) => [c.id, c.ref]))
+    const components = design?.board.components ?? []
+    const refOf = new Map(components.map((c) => [c.id, c.ref]))
+    // Instance ids whose library part is a "Pin" part — pins the wiring tool
+    // adds. Used to keep net names anchored to real components (Epic 8).
+    const libById = new Map(library.components.map((c) => [c.guid, c]))
+    const wirePinIds = new Set(
+      components.filter((c) => {
+        const comp = libById.get(c.guid)
+        return comp ? isPinPart(comp) : false
+      }).map((c) => c.id),
+    )
     // A pin's label: its instance ref plus pin number (U0-1). Pins on
     // instances saved before designators existed fall back to coordinates.
     const pinLabel = (p: NetPin): string | null => {
@@ -85,7 +108,7 @@ export function useDesignNets() {
     return nets.value.map((net, i) => ({
       net,
       key: netKey(net),
-      name: names[netKey(net)] || autoName(net, i, refOf),
+      name: names[netKey(net)] || autoName(net, i, refOf, wirePinIds),
       points: netPointLabels(net, pinLabel),
     }))
   })

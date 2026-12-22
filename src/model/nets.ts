@@ -1,4 +1,4 @@
-import type { Wire } from './wire'
+import { pointOnPath, wirePath, type Wire } from './wire'
 
 /**
  * Net tracking (Epic 7.1). A net is everything electrically connected:
@@ -82,11 +82,36 @@ export function computeNets(wires: Wire[], pins: NetPin[]): Net[] {
   const viaNode = (x: number, y: number): string => `v:${padKey(x, y)}`
   const wireNodes = new Map<string, [string, string]>()
 
+  // Epic 8 tweak: a pin (component pin or a pin the wiring tool added)
+  // soldered on a pad also solders any wire tip landing on that pad — the
+  // via tip joins the pad's joint cluster there. A via chain through a pad
+  // with no pin still passes through untouched.
+  const soldered = new Set<string>()
+  for (const p of pins) soldered.add(padKey(p.x, p.y))
+  for (const w of wires) {
+    if (!w.via1) soldered.add(padKey(w.x1, w.y1))
+    if (!w.via2) soldered.add(padKey(w.x2, w.y2))
+  }
+
   for (const w of wires) {
     const a = w.via1 ? viaNode(w.x1, w.y1) : cluster(w.x1, w.y1)
     const b = w.via2 ? viaNode(w.x2, w.y2) : cluster(w.x2, w.y2)
     wireNodes.set(w.id, [a, b])
     union(a, b)
+    if (w.via1 && soldered.has(padKey(w.x1, w.y1))) union(a, cluster(w.x1, w.y1))
+    if (w.via2 && soldered.has(padKey(w.x2, w.y2))) union(b, cluster(w.x2, w.y2))
+  }
+
+  // A wire is copper lying on the board: every pad along its drawn path that
+  // carries a pin is soldered to the wire there. So a pin placed mid-span
+  // joins the wire's net — and two wires crossing at a pin-carrying pad share
+  // that net too (Epic 8 follow-up).
+  for (const w of wires) {
+    const pts = wirePath(w.x1, w.y1, w.x2, w.y2, w.routing, w.bend)
+    const [a] = wireNodes.get(w.id) as [string, string]
+    for (const p of pins) {
+      if (pointOnPath(pts, p.x, p.y)) union(a, cluster(p.x, p.y))
+    }
   }
 
   // Pins share their pad's cluster node (same pad = soldered together),

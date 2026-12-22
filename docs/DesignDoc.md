@@ -214,6 +214,14 @@ within half a pad pitch of its centre, in both axes. Placement is sticky: after 
 component stays on the cursor (keeping its rotation) so copies can be placed in a row, until
 another component is picked or Escape is pressed — Escape returns to wire-drawing mode.
 
+One hole, one lead: a pad that already carries a pin is occupied, so a placement that would put
+any pin of the component on an occupied pad is refused — the click does nothing at all, the part
+stays on the cursor, and the mode is unchanged, as if the click never happened. Occupancy is
+physical: it counts pins from every placed component on either side, whether the pin came from a
+manual placement, the wiring tool (Story 6.5), or another component's footprint. A pad carrying
+only a wire (or an unsoldered via tip) is not occupied — a pin placed there solders to the wire
+(Story 7.1) instead of overlapping anything.
+
 **Story 5.4 — Reference designators**
 As a user, I want every placed component instance to carry a short reference designator (U0, R1,
 C2, …) so I can tell instances of the same part apart on the board and in the net list.
@@ -238,6 +246,15 @@ committed segment immediately starts the next wire from that point, so a run of 
 connected polyline. Clicking the segment's own start point cancels that segment; Escape cancels
 the current (uncommitted) segment only — segments already drawn stay. New wires use the colour,
 size, and routing picked in the wire settings bar (Stories 6.2/6.3).
+
+Implemented (Epic 8 addition): in wire mode, clicking an existing wire taps into it — the click
+solders the closest point on the wire's path and the new chain starts from it. A mid-span tap
+splits the wire at the clicked pad: a connection pin (Story 6.5) lands exactly where the user
+clicked and both halves share it as a soldered joint, so the tap joins the wire's net instead of
+starting a parallel one. An endpoint tap solders that end (a via tip becomes a connection); a tap
+on a Manhattan bend splits the wire so the bend becomes the joint. Wires carry an invisible hit
+strip several times wider than the visible stroke, so a near-miss click still counts as a wire tap
+(hover, pin, tap-in) rather than falling through to the board and starting an unrelated wire.
 
 **Story 6.2 — Point-to-point and Manhattan routing**
 As a user, I want to choose between point-to-point (straight) and Manhattan (orthogonal) routing
@@ -269,13 +286,17 @@ a wire draws as a faded see-through line, consistent with component see-through 
 
 **Story 6.5 — Connection pin on wire endpoints**
 As a user, I want a left-clicked wire endpoint to put a single pin on the pad it lands on, so that
-I can see at a glance which pads a wire is actually connected to. The pin is drawn in the normal
-pin colour, on BOTH panes at full colour (the connection is physical, even though the wire itself
-is one-sided — like component pins showing through the board). Connection pins are derived from
-the drawn wires, so they survive reload and file round-trips for free. These pins are real soldered
-pins and may be used as wire vias: a pad carrying a connection pin is a net junction where wires
-on the top and the bottom can join and continue on either side. The same part exists in the sample
-library (Story 4.1) so connection pins can also be placed manually.
+I can see at a glance which pads a wire is actually connected to.
+
+Implemented: every soldered wire end that lands on a bare pad gets a pin — an instance of the
+sample library's single-pin "Pin" part (Story 4.1) placed as a real component with the next free
+TP reference, exactly as if it had been placed by hand; a pad that already carries a pin is left
+alone. A via end (a free corner, Story 6.6) is not soldered and gets no pin — a later tap that
+solders the tip adds one then. The pin is drawn in the normal pin colour, on BOTH panes at full
+colour (the connection is physical, even though the wire itself is one-sided — like component pins
+showing through the board). Because connection pins are placed components, they survive reload and
+file round-trips for free. A pad carrying a connection pin is a net junction where wires on the top
+and the bottom can join and continue on either side.
 
 **Story 6.6 — Free corners (route around a pad without connecting)**
 As a user, I want to right-click while drawing to put a corner into the wire WITHOUT it touching
@@ -303,8 +324,14 @@ its whole net ON BOTH SIDES of the board (the hovered net is shared state, mirro
 panes) — the net's wires get a bright underlay, its pads and pins get white rings, and a via tip
 shows a dashed ring (part of the wire's path, not soldered). Nets are computed from the
 wires and placed pins with a union-find over pad junction clusters; via ends of chained segments
-share a per-pad pass-through node, so a run of right-clicked corners stays one continuous wire
-without ever merging into the pad's soldered joint.
+share a per-pad pass-through node, so a run of right-clicked corners stays one continuous wire. A
+via tip joins the pad's soldered joint only when the pad carries a soldered pin — the pin solders
+the wire tip at its pad — while a bare via tip passes through without ever merging into the joint.
+
+The same soldering rule runs along the wire's whole path: a wire is copper lying on the board, so
+every pad along its drawn path that carries a pin is soldered to the wire there. A pin placed on a
+wire mid-span joins that wire's net, and two wires crossing at a pin-carrying pad share the net
+through it — while wires that merely cross at a bare pad stay separate nets.
 
 **Story 7.2 — Net naming and export**
 As a user, I want to name nets and export the net list as a plain text list of nets (one net per
@@ -335,28 +362,50 @@ shared state is the net's key in the ui store, so every view resolves the same n
 As a user, I want nets created by component pins to be named automatically after those pins, so
 that the net list is meaningful before I rename anything.
 
-Implemented: a net containing component pins defaults to `<ref>-<pinNumber>` of its first pin
-(sorted by reference designator, then pin number) — e.g. U0-1. Wire-only nets fall back to
-"Net N". A user-given name always wins, and the export uses the same names.
+Implemented: a net defaults to `<ref>-<pinNumber>` of its first component pin — real component pins
+take precedence over wire-derived connection pins (Story 6.5, which are placed Pin-part instances
+too), sorted by reference designator, then pin number — e.g. U0-1. A net whose only pins are
+wire-derived TPs is named after its first one (e.g. TP5-1); only a net with no pins at all falls
+back to "Net N". A user-given name always wins, and the export uses the same names.
 
 ---
 
 ### Epic 8 — Selection, Highlighting & Deletion
 
-**Story 8.1 — Hover highlighting with complementary color**
-As a user, I want that when I hover over a wire or component it temporarily changes color to the
-complementary color from its palette (per color-theory opposites) and grows slightly larger, with
-the nearest termination points (pins, pads, or both) also highlighted, so that I can instantly see
-what is under my cursor and where it connects. The highlight reverts when I move the mouse away.
+**Story 8.1 — Hover highlighting, configurable scope**
+As a user, I want that when I hover over a wire it highlights — the whole net or just the segment
+under the cursor, my choice — so that I can instantly see what is under my cursor and where it
+connects. The highlight reverts when I move the mouse away.
 
-**Story 8.2 — Shift-hover highlights the whole net**
-As a user, I want that holding Shift while hovering over a wire highlights the entire net and all
-pads and pins belonging to that net, so that I can trace connections across the board.
+Implemented: the PerfDraw label is a settings menu; its first entry, "Shift to highlight", flips
+what a plain hover shows. Toggling any entry closes the menu — one toggle is one action, with no
+manual dismiss needed. Unchecked (the default) a plain hover highlights the whole net; checked
+it highlights just the wire segment under the cursor (the wire plus its two endpoint pads).
+Hovering a pad or pin always shows the whole net — a pad has no single segment. The highlight
+appears on both panes at once and syncs with the net list panel (Story 7.3).
 
-**Story 8.3 — Click to select and pin a highlight**
-As a user, I want clicking a wire, net, or component to keep it highlighted even after I move the
-mouse away, and clicking something else to return the previous item to normal and highlight the
-new one, so that I can keep track of what I am working on.
+**Story 8.2 — Shift flips the hover scope**
+As a user, I want that holding Shift while hovering flips between highlighting the whole net and
+highlighting just the segment under the cursor — either way round — so that I can trace
+connections across the board without changing the setting.
+
+Implemented: while Shift is held the hover scope inverts (net → segment, or segment → net). Shift
+is tracked live, so pressing or releasing it mid-hover flips the highlight immediately, and losing
+window focus while Shift is down drops the held state.
+
+**Story 8.3 — Wire/select modes; click to pin a highlight**
+As a user, I want a mode switch between drawing and selecting: clicking a wire, net, or component
+should keep it highlighted even after I move the mouse away, and clicking something else should
+return the previous item to normal and highlight the new one, so that I can keep track of what I
+am working on.
+
+Implemented: the "Wire" label in the settings bar is the mode button — clicking it switches
+between wire mode and select mode (the button shows the active mode), and Escape, when it has
+nothing else to cancel, also returns to select mode. Switching to select mode ends a half-drawn
+chain. In select mode, clicking a wire pins its whole net highlighted (the net list row stays
+highlighted too), and clicking a component pins rings on its pins; clicking the same item again
+unpins it, clicking another item swaps the pin, and clicking empty board or a pad clears it.
+In wire mode, clicks behave as before (Story 6.1, including tap-in).
 
 **Story 8.4 — Multi-select with Ctrl**
 As a user, I want holding Ctrl while clicking to add more wires, nets, or components to the
