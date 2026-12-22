@@ -12,6 +12,18 @@ with a rule, the rule wins.
 3. **There will only be manual testing.** No automated test suites; features are verified by using
    the app. This is another reason to keep the design simple.
 
+## Story Tracking
+
+Every story heading ends with a status tag — `(implemented)` or `(not implemented)` — and that tag
+is the single source of truth for what is done; counting the tags answers "how far along are we"
+in one grep. A story that gets implemented flips its tag in the same change as the code, so the
+doc never claims more (or less) than the code delivers.
+
+Implemented stories additionally carry a plain `Implemented:` paragraph at the end of their block.
+The tag says *whether*; the paragraph says *how* — what was built, and any deviation from the
+story text worth recording. Not-implemented stories have neither, and gain both when their turn
+comes.
+
 ## Tech Stack
 
 - **Language:** TypeScript throughout.
@@ -72,59 +84,72 @@ browser's localStorage.
 
 ### Epic 1 — Application Shell & Layout
 
-**Story 1.1 — Tab-based MDI workspace**
+**Story 1.1 — Tab-based MDI workspace** (implemented)
 As a user, I want the application to open with a tab-based MDI layout so that I can have multiple
 perfboard designs open at once and switch between them with tabs.
 
-**Story 1.2 — Vue web SPA**
+**Story 1.2 — Vue web SPA** (implemented)
 As a developer/user, I want the application built as a Vue single-page app so that it runs in
 the browser and can be served statically without a backend or installation.
 
+**Story 1.3 — Configurable keyboard shortcuts** (not implemented)
+As a user, I want the main mode and action shortcuts configurable in settings, so that I can
+switch tools and act without reaching for the toolbar. Defaults: **S** — Select mode; **W** —
+Wire mode; **D** — delete the selection; **R** — rotate/flip (see below). Hitting the Select or
+Wire key cancels whatever is in flight — component placement, a wire being drawn, a component
+move — and switches to that mode, exactly like clicking the toolbar button. The **D** key deletes
+in the same situations where Delete/Backspace do (Story 8.5), as an additional key. **R** is an
+in-action modifier rather than a mode: while placing a component it also rotates the pending
+component; while wiring in Manhattan mode it flips the remaining path. All four keys are
+configurable in the settings section (Story 9.4, alongside "Shift to highlight"); the shortcut
+guards keep working — typing these letters in a text field (net-name box, size inputs) never
+triggers an action.
+
 ### Epic 2 — Document Model & Persistence
 
-**Story 2.1 — Save and load layouts as JSON**
+**Story 2.1 — Save and load layouts as JSON** (implemented)
 As a user, I want to save my layout as a JSON document (download from the browser) and open it
 again by loading a JSON file, so that my work persists between sessions and can be shared or
 versioned.
 
-**Story 2.3 — Auto-persist with localStorage**
+**Story 2.3 — Auto-persist with localStorage** (implemented)
 As a user, I want the application to persist the current layout(s) and the in-memory library in
 the browser's localStorage, so that I don't lose work if I close the tab or refresh, without
 needing a backend.
 
-**Story 2.2 — Undo / redo**
+**Story 2.2 — Undo / redo** (not implemented)
 As a user, I want to undo and redo any changes made in the current session, so that I can recover
 from mistakes. The undo/redo history covers all editing actions; making any new edit after an
 undo clears the redo buffer. History is session-only (not persisted with the layout).
 
 ### Epic 3 — Board Display
 
-**Story 3.1 — Dual-side board view**
+**Story 3.1 — Dual-side board view** (implemented)
 As a user, I want both sides of the perfboard displayed at the same time — top side on the left,
 bottom side on the right — so that I can see and work on both sides simultaneously.
 
-**Story 3.2 — 0.1" perfboard grid**
+**Story 3.2 — 0.1" perfboard grid** (implemented)
 As a user, I want the board rendered with 0.1" hole spacing so that placements and wires align to
 the physical perfboard grid.
 
-**Story 3.3 — Default board size with auto-expansion**
+**Story 3.3 — Default board size with auto-expansion** (implemented)
 As a user, I want the board to default to 27 pads tall by 36 pads wide and to grow automatically
 in any direction when a component's pins would otherwise hang off an edge, so that I can grow the
 board as my design grows without having to resize it manually. Only pin positions trigger growth —
 the component's body outline is allowed to overhang the board edge, and a placed component is never
 shifted away from where I clicked it.
 
-**Story 3.4 — Mouse-wheel zoom**
+**Story 3.4 — Mouse-wheel zoom** (implemented)
 As a user, I want to zoom the view in and out with the mouse wheel, so that I can work on fine
 detail or see the whole board.
 
-**Story 3.5 — Synchronized panning (right-drag)**
+**Story 3.5 — Synchronized panning (right-drag)** (implemented)
 As a user, I want to pan by holding the right mouse button and dragging, so that I can move around
 the board. Both board views pan together such that I am always looking at the same part of the
 board: dragging on the top view moves the bottom view in the opposite direction (mirrored), keeping
 the two views aligned.
 
-**Story 3.6 — Board and pad colours**
+**Story 3.6 — Board and pad colours** (not implemented)
 As a user, I want the board and pad colours specified so that the workspace reads consistently and
 any change is a deliberate, recorded decision. Canonical defaults (as implemented in Epics 3/5):
 board body dark green `#23402f` with a faint light outline; each pad a dark hole `#101410` with a
@@ -135,7 +160,7 @@ Any future change to these colours must be recorded here.
 
 ### Epic 4 — Component Library
 
-**Story 4.1 — JSON component library**
+**Story 4.1 — JSON component library** (implemented)
 As a user, I want a single library folder in which every JSON file is pulled in, each file
 specifying components with how to draw them (border, label, pin layout) along with a name, a
 description, a nested category, and a randomly generated GUID that uniquely identifies the
@@ -151,7 +176,7 @@ be placed manually — the same node connection pins create when wires land on a
 Components may carry an optional `refPrefix` override for their reference-designator prefix
 (Story 5.4); the sample "Pin" part sets `"refPrefix": "TP"`.
 
-**Story 4.2 — Top menu bar generated from the library**
+**Story 4.2 — Top menu bar generated from the library** (implemented)
 As a user, I want a top toolbar with a dropdown menu for each component category, and the menus
 and submenus generated dynamically from the set of components in the library, so that the menus
 always reflect what is actually available and new categories appear without any code changes.
@@ -159,12 +184,12 @@ Picking a component from a menu starts placement of that component. When I hover
 in the menu, a tooltip shows its description and category, so similarly named parts can be told
 apart before picking.
 
-**Story 4.3 — Export library**
+**Story 4.3 — Export library** (not implemented)
 As a user, I want to export the component library as a JSON download, so that I can back it up,
 share it, or move it between machines. Deleted components (see Story 4.5) are included in the
 export marked as deleted.
 
-**Story 4.4 — Import library (merge)**
+**Story 4.4 — Import library (merge)** (not implemented)
 As a user, I want to import a library JSON file and merge it into the current library with the
 following rules, so that imports are safe and predictable:
 - identical parts (same GUID, same definition) are skipped;
@@ -175,7 +200,7 @@ following rules, so that imports are safe and predictable:
   GUID as active brings it back — so the most recently imported state always wins, and deletions
   and resurrections propagate between library copies.
 
-**Story 4.5 — Delete a component from the library**
+**Story 4.5 — Delete a component from the library** (not implemented)
 As a user, I want to delete a component from the library, so that I can clean up parts I no
 longer want. Deletion removes it from the top menu bar but keeps a "deleted" marker (tombstone)
 in the library model; the exported file records the component as deleted so the deletion survives
@@ -183,7 +208,7 @@ export/import cycles and hides the part on other machines' toolbars. Tombstoned 
 never purged — tombstones are simply left in place (the core library may be refreshed with
 release updates from time to time).
 
-**Story 4.6 — Deleted components in existing layouts**
+**Story 4.6 — Deleted components in existing layouts** (not implemented)
 As a user, I want that when a layout uses a component that has been deleted from the library, the
 placed instances are labeled as deleted and I can keep working with them (select, move, wire), but
 I cannot place new instances of that component, so that old designs stay usable while the library
@@ -191,18 +216,18 @@ moves on.
 
 ### Epic 5 — Component Placement
 
-**Story 5.1 — Place components on either side**
+**Story 5.1 — Place components on either side** (implemented)
 As a user, I want to place a component on either the top or bottom side of the board, so that I
 can build realistic two-sided layouts.
 
-**Story 5.2 — Automatic mirror/package view on the opposite side**
+**Story 5.2 — Automatic mirror/package view on the opposite side** (implemented)
 As a user, I want the pin layout (package footprint) automatically shown on the opposite side when
 I place a component, so that I can see how the component's pins appear through the board.
 The see-through pins (and their numbers) are drawn in the same colour as the solid pins so they
 read as coming through the board; the body outline and the component label stay faded on the
 see-through side.
 
-**Story 5.3 — Drag-and-place with snapping and rotation**
+**Story 5.3 — Drag-and-place with snapping and rotation** (implemented)
 As a user, I want a selected component to pop onto the mouse cursor so I can drag it around the
 board, snapping to the 0.1" grid/pins and rotating it with Shift + the mouse wheel, and place it
 with a click, so that placement is fast and accurate. The wheel without Shift always zooms the
@@ -222,7 +247,7 @@ manual placement, the wiring tool (Story 6.5), or another component's footprint.
 only a wire (or an unsoldered via tip) is not occupied — a pin placed there solders to the wire
 (Story 7.1) instead of overlapping anything.
 
-**Story 5.4 — Reference designators**
+**Story 5.4 — Reference designators** (implemented)
 As a user, I want every placed component instance to carry a short reference designator (U0, R1,
 C2, …) so I can tell instances of the same part apart on the board and in the net list.
 
@@ -237,7 +262,7 @@ for instances saved before designators existed). Refs persist with the design.
 
 ### Epic 6 — Wiring
 
-**Story 6.1 — Wire between perf points and pins**
+**Story 6.1 — Wire between perf points and pins** (implemented)
 As a user, I want to create wires by clicking from one perf point or pin to another, so that I can
 make electrical connections between components. A left click starts a wire at the pad under the
 cursor (pins sit on pad coordinates, so clicking a pin wires its pad); a dashed rubber band follows
@@ -256,7 +281,7 @@ on a Manhattan bend splits the wire so the bend becomes the joint. Wires carry a
 strip several times wider than the visible stroke, so a near-miss click still counts as a wire tap
 (hover, pin, tap-in) rather than falling through to the board and starting an unrelated wire.
 
-**Story 6.2 — Point-to-point and Manhattan routing**
+**Story 6.2 — Point-to-point and Manhattan routing** (implemented)
 As a user, I want to choose between point-to-point (straight) and Manhattan (orthogonal) routing
 for wires, so that I can draw wires that suit the layout style. Routing is a per-wire property
 chosen in the left toolbar's wire tool settings (Story 9.1); Manhattan wires are drawn as edges
@@ -267,7 +292,7 @@ Manhattan wire, Shift + mouse wheel toggles which leg comes first — horizontal
 Wires saved before routing existed load as straight; wires saved before the bend existed load as
 horizontal-first.
 
-**Story 6.3 — Wire color and size**
+**Story 6.3 — Wire color and size** (implemented)
 As a user, I want to pick the wire color from a palette of 12–16 high-contrast colors (the
 rainbow hues plus black and white) and the wire size (tiny, small, medium, large), so that I can
 visually distinguish different signals (power, ground, etc.) at a glance.
@@ -278,14 +303,14 @@ The palette and the four sizes are pickable in the left toolbar's wire tool sett
 9.1); the picks are tool preferences (persisted across sessions and designs) applied to newly
 drawn wires. Per-wire overrides arrive with selection in Epic 8.
 
-**Story 6.4 — One side per wire**
+**Story 6.4 — One side per wire** (implemented)
 As a user, I want each wire confined to a single side of the board, so that the drawing reflects
 that real wires run on one side only. The wire's side is the pane where the first click happened;
 the second click may land on either pane (both show the same physical board). On the opposite pane
 a wire draws as a faded see-through line, consistent with component see-through footprints
 (Story 5.2).
 
-**Story 6.5 — Connection pin on wire endpoints**
+**Story 6.5 — Connection pin on wire endpoints** (implemented)
 As a user, I want a left-clicked wire endpoint to put a single pin on the pad it lands on, so that
 I can see at a glance which pads a wire is actually connected to.
 
@@ -299,7 +324,7 @@ showing through the board). Because connection pins are placed components, they 
 file round-trips for free. A pad carrying a connection pin is a net junction where wires on the top
 and the bottom can join and continue on either side.
 
-**Story 6.6 — Free corners (route around a pad without connecting)**
+**Story 6.6 — Free corners (route around a pad without connecting)** (implemented)
 As a user, I want to right-click while drawing to put a corner into the wire WITHOUT it touching
 the pad, so that I can route a wire around obstacles without implying that it is soldered to pads
 it need not touch. A right-clicked endpoint is stored as a "via": the wire runs to that pad
@@ -310,7 +335,7 @@ right-click. Wires saved before vias existed load with every endpoint connected.
 
 ### Epic 7 — Nets
 
-**Story 7.1 — Net tracking**
+**Story 7.1 — Net tracking** (implemented)
 As a user, I want the application to automatically track nets (sets of points connected by wires),
 so that I can see what is electrically connected.
 
@@ -334,7 +359,7 @@ every pad along its drawn path that carries a pin is soldered to the wire there.
 wire mid-span joins that wire's net, and two wires crossing at a pin-carrying pad share the net
 through it — while wires that merely cross at a bare pad stay separate nets.
 
-**Story 7.2 — Net naming and export**
+**Story 7.2 — Net naming and export** (implemented)
 As a user, I want to name nets and export the net list as a plain text list of nets (one net per
 line, with its connected points), so that I can document the design and hand it off.
 
@@ -345,7 +370,7 @@ listed. A net's identity — the key its custom name is stored under — is the 
 its soldered pads, so names follow the copper: edit the pads and the name resets to automatic.
 Names persist with the design (layout file + localStorage).
 
-**Story 7.3 — Net list panel**
+**Story 7.3 — Net list panel** (implemented)
 As a user, I want a side panel listing all nets, where each net's name is shown and can be
 edited, so that I can review and name the connections without hunting around the board.
 
@@ -367,7 +392,7 @@ Highlighting is two-way: hovering a net row lights up that net on both board pan
 a wire, connection pin, or component pin on the board highlights its row in the list. The
 shared state is the net's key in the ui store, so every view resolves the same net independently.
 
-**Story 7.4 — Default net names from pins**
+**Story 7.4 — Default net names from pins** (implemented)
 As a user, I want nets created by component pins to be named automatically after those pins, so
 that the net list is meaningful before I rename anything.
 
@@ -377,11 +402,22 @@ too), sorted by reference designator, then pin number — e.g. U0-1. A net whose
 wire-derived TPs is named after its first one (e.g. TP5-1); only a net with no pins at all falls
 back to "Net N". A user-given name always wins, and the export uses the same names.
 
+**Story 7.5 — Net list filter** (not implemented)
+As a user, I want a filter checkbox in the net list title area so that I can hide nets that are
+not soldered to anything and focus on real connections. The net list's title row ("Nets",
+Story 7.3) gains a right-justified control: the label "filter" with the checkbox to the right of
+the label. When checked, any net with no soldered joints is hidden from the list — e.g. a wire
+chain abandoned at a bare via (the red-X free ends from Story 7.3); every other net is soldered
+at its listed pads or pins, so only degenerate wires drop out. When unchecked, all nets show.
+This is display-only: the hidden nets stay in the design, still export (Story 7.2) and still
+highlight from the board, and their custom names persist; hovering such a wire on the board
+simply finds no visible row to light up.
+
 ---
 
 ### Epic 8 — Selection, Highlighting & Deletion
 
-**Story 8.1 — Hover highlighting, configurable scope**
+**Story 8.1 — Hover highlighting, configurable scope** (implemented)
 As a user, I want that when I hover over a wire it highlights — the whole net or just the segment
 under the cursor, my choice — so that I can instantly see what is under my cursor and where it
 connects. The highlight reverts when I move the mouse away.
@@ -393,7 +429,7 @@ wire segment under the cursor (the wire plus its two endpoint pads). Hovering a 
 shows the whole net — a pad has no single segment. The highlight appears on both panes at once
 and syncs with the net list (Story 7.3).
 
-**Story 8.2 — Shift flips the hover scope**
+**Story 8.2 — Shift flips the hover scope** (implemented)
 As a user, I want that holding Shift while hovering flips between highlighting the whole net and
 highlighting just the segment under the cursor — either way round — so that I can trace
 connections across the board without changing the setting.
@@ -402,7 +438,7 @@ Implemented: while Shift is held the hover scope inverts (net → segment, or se
 is tracked live, so pressing or releasing it mid-hover flips the highlight immediately, and losing
 window focus while Shift is down drops the held state.
 
-**Story 8.3 — Wire/select modes; click to pin a highlight**
+**Story 8.3 — Wire/select modes; click to pin a highlight** (implemented)
 As a user, I want a mode switch between drawing and selecting: clicking a wire, net, or component
 should keep it highlighted even after I move the mouse away, and clicking something else should
 return the previous item to normal and highlight the new one, so that I can keep track of what I
@@ -418,11 +454,11 @@ pins rings on its pins; clicking the same item again unpins it, clicking another
 the pin, and clicking empty board or a pad clears it. In wire mode, clicks behave as before
 (Story 6.1, including tap-in).
 
-**Story 8.4 — Multi-select with Ctrl**
+**Story 8.4 — Multi-select with Ctrl** (not implemented)
 As a user, I want holding Ctrl while clicking to add more wires, nets, or components to the
 selection, so that I can work with several items at once.
 
-**Story 8.5 — Delete the selection**
+**Story 8.5 — Delete the selection** (implemented)
 As a user, I want pressing Delete to remove all currently selected wires, nets, and components, so
 that I can clean up the board quickly. (This action is undoable — see Story 2.2.)
 
@@ -443,7 +479,7 @@ that actually carry a component pin. Deleting a pin instance used to leave that 
 wire stays soldered to the pinless pad until Story 8.6 — a gold pin with no pin behind it. A pinless
 soldered end is a bare joint: the net list shows the red X, and the board now shows no circle either.
 
-**Story 8.6 — Deleting a component removes it from both sides**
+**Story 8.6 — Deleting a component removes it from both sides** (implemented)
 As a user, I want that deleting a component removes it from both sides of the board (its package
 footprint on the opposite side goes too), and any wires connected to its pins are removed as well
 — but the nets themselves are not deleted (the remaining parts of the net stay), unless the whole
@@ -458,7 +494,7 @@ Wiring pins the tool added at a removed wire's ends are cleaned up as in Story 8
 never deleted outright: the remaining wires keep their net, while a net that loses every wire
 vanishes on its own, custom name included.
 
-**Story 8.7 — Moving a placed component**
+**Story 8.7 — Moving a placed component** (implemented)
 As a user, I want to pick up a placed component and drop it at a new spot on the board, so that I
 can fix a layout mistake without deleting and re-placing it. The move follows the Story 5.3 rules:
 the component snaps to the 0.1" grid/pads, and a drop is refused — the component stays on the
@@ -486,7 +522,7 @@ explicit bend point dropped); bare joints, wiring-tool pins, via tips and mid-sp
 their drawn path. Nets follow automatically, since pins are physical and read from the placed
 instances.
 
-**Story 8.8 — Editing wire geometry**
+**Story 8.8 — Editing wire geometry** (implemented)
 As a user, I want to grab a drawn wire's corners and ends and drag them to new pads, and to change
 a selected wire's routing, so that I can re-route copper without erasing and redrawing it.
 
@@ -523,7 +559,7 @@ immediately. With nothing — or a net or component — pinned, Select's list ar
 
 ### Epic 9 — Toolbar
 
-**Story 9.1 — Left toolbar layout**
+**Story 9.1 — Left toolbar layout** (implemented)
 As a user, I want a toolbar on the left edge of the window with the tools at the top and the
 settings for the active tool at the bottom, so that tool switching and configuration are always
 within reach.
@@ -539,7 +575,7 @@ sits at the bottom of the toolbar — always visible, taking about a third of th
 and scrolling when needed. The former horizontal settings bar and its mode-toggle button are gone
 — mode switching is the Select/Wire buttons (Story 8.3).
 
-**Story 9.2 — Select tool**
+**Story 9.2 — Select tool** (implemented)
 As a user, I want a select tool used for selecting and moving drawn items (it has no settings), so
 that I can manipulate the board contents directly.
 
@@ -548,7 +584,7 @@ wires, nets and components, and the tool has no settings. Moving drawn items is 
 yet; it arrives with the remaining Epic 8 work (multi-select, Story 8.4, and deletion, Stories
 8.5/8.6).
 
-**Story 9.3 — Wire tool**
+**Story 9.3 — Wire tool** (implemented)
 As a user, I want a wire tool for adding wires between pads and pins, whose settings let me pick
 the wire color from the palette (Story 6.3) and the wire size (tiny, small, medium, large), so
 that new wires are drawn with exactly the look I want.
@@ -558,7 +594,7 @@ Manhattan), size (tiny/small/medium/large) and the 16-colour palette — sit in 
 area below the tools and apply to newly drawn wires (Stories 6.2/6.3). The picks persist across
 sessions and designs, as before.
 
-**Story 9.4 — Settings tool**
+**Story 9.4 — Settings tool** (implemented)
 As a user, I want a settings tool that lets me set the current board size, so that I can adjust
 the board dimensions explicitly.
 
@@ -570,14 +606,14 @@ the active design's board immediately. Shrinking does not delete or move items o
 bounds — they stay part of the design, and auto-expansion on placement (Story 3.3) still applies;
 the view re-clamps to the new board.
 
-**Story 9.5 — Component list**
+**Story 9.5 — Component list** (not implemented)
 As a user, I want a list of the components placed on the active design — reference designator,
 part type and pin count — shown alongside the net list in the toolbar, so that I can review what
 is on the board at a glance and find a part by its reference designator without hunting around
 the pad grid. Hovering a row highlights that component on both board panes, the same pattern as
 the net list (Story 7.3).
 
-**Story 9.6 — Board trimming**
+**Story 9.6 — Board trimming** (not implemented)
 As a user, I want to trim an oversized board down to my design, so that the layout has no wasted
 margin. A "Shrink to fit" action shrinks the board until the design's bounding box — the leftmost,
 topmost, rightmost and bottommost used pad point (component pins, connection pins and wire
@@ -592,31 +628,31 @@ out-of-bounds items alone.)
 
 ### Epic 10 — Component Editor
 
-**Story 10.1 — Editor window layout**
+**Story 10.1 — Editor window layout** (not implemented)
 As a user, I want a component editor presented as a window containing a 0.1" pitch grid canvas,
 a small set of drawing tools (pin and outline), and a frame for entering the part's other
 properties, so that I can design new components without leaving the application.
 
-**Story 10.2 — Pin tool**
+**Story 10.2 — Pin tool** (not implemented)
 As a user, I want a pin tool that lets me place pins on the 0.1" grid in the editor and name each
 pin, so that the component's electrical connections are defined precisely and readably.
 
-**Story 10.3 — Outline tool**
+**Story 10.3 — Outline tool** (not implemented)
 As a user, I want an outline tool that lets me draw the component's border/outline on the grid, so
 that the component's body and extent are shown when it is placed on the board.
 
-**Story 10.4 — Part properties**
+**Story 10.4 — Part properties** (not implemented)
 As a user, I want a properties frame for entering the part's name, category (including nested
 categories), label, and any other relevant part properties, so that the component is complete and
 lands in the right place in the top menu bar.
 
-**Story 10.5 — Save to library**
+**Story 10.5 — Save to library** (not implemented)
 As a user, I want saving a component to update the in-memory library model immediately (with a
 randomly generated GUID assigned to new components) and to offer exporting the library as a JSON
 download, so that new components are instantly usable in layouts and the library can be persisted
 on demand.
 
-**Story 10.6 — Edit existing components**
+**Story 10.6 — Edit existing components** (not implemented)
 As a user, I want to open an existing library component in the editor and modify it (keeping its
 GUID), so that I can fix or improve components over time; saved changes update the in-memory
 library and the top menu bar.
