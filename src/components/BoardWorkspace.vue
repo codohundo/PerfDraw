@@ -17,7 +17,9 @@ import {
   DEFAULT_WIRE_BEND,
   relocateWireEnds,
   wirePoints,
+  WIRE_PALETTE,
   type ManhattanBend,
+  type WireSize,
 } from '../model/wire'
 import { defaultRefPrefix, nextRef } from '../model/refprefix'
 import { isPinPart } from '../model/component'
@@ -151,11 +153,69 @@ function onKey(event: KeyboardEvent): void {
   // Story 8.5: Delete (or Backspace, laptop keyboards have no Delete key)
   // removes the pinned wire, net, or component. Text fields (net names) keep
   // the keys for themselves while focused.
-  if ((event.key === 'Delete' || event.key === 'Backspace') && event.type === 'keydown') {
-    const t = event.target as HTMLElement | null
-    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return
+  if (event.type === 'keydown' && (event.key === 'Delete' || event.key === 'Backspace')) {
+    if (inTextField(event)) return
     deletePinned()
+    return
   }
+  // Story 1.3: configurable single-key shortcuts (select / wire / delete /
+  // rotate). Keydown only, never inside a text field, and never with a
+  // modifier held — Ctrl+W and friends stay the browser's business.
+  if (event.type !== 'keydown' || inTextField(event)) return
+  if (event.ctrlKey || event.metaKey || event.altKey) return
+  const k = event.key.length === 1 ? event.key.toLowerCase() : null
+  if (k === null) return
+  if (k === ui.shortcuts.delete) {
+    deletePinned()
+    return
+  }
+  if (k === ui.shortcuts.select || k === ui.shortcuts.wire) {
+    // Switching tools cancels whatever is in flight — a pending component,
+    // a half-drawn chain, a component move — exactly like the toolbar.
+    cancelInProgress()
+    ui.selectTool(k === ui.shortcuts.select ? 'select' : 'wire')
+    return
+  }
+  if (k === ui.shortcuts.rotate) {
+    // In-action modifier: rotate the pending component, or — while drawing a
+    // wire — flip which Manhattan leg comes first (the same acts as
+    // Shift+wheel).
+    if (library.pendingComponent) {
+      ghostRot.value = ((ghostRot.value + 1) % 4) as Rotation
+    } else if (wireFrom.value) {
+      manhattanBend.value = manhattanBend.value === 'hv' ? 'vh' : 'hv'
+    }
+    return
+  }
+  // Story 6.7: in wire mode, the number keys pick the wire size —
+  // 1 tiny, 2 small, 3 medium, 4 large — like the size buttons do.
+  if (ui.mode === 'wire') {
+    const n = ['1', '2', '3', '4'].indexOf(k)
+    if (n >= 0) {
+      ui.setWireSize(SIZE_KEYS[n])
+      return
+    }
+  }
+}
+
+// Story 6.7: number key → wire size, indexed by the digit's value.
+const SIZE_KEYS: WireSize[] = ['tiny', 'small', 'medium', 'large']
+
+/** Story 1.3: is the key event aimed at a text field (net names, inputs)? */
+function inTextField(event: KeyboardEvent): boolean {
+  const t = event.target as HTMLElement | null
+  return !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)
+}
+
+/** Story 1.3: drop pending placement, half-drawn chain and in-flight move. */
+function cancelInProgress(): void {
+  if (library.pendingComponent) {
+    library.setPending(null)
+    ghost.top = null
+    ghost.bottom = null
+  }
+  if (wireFrom.value) cancelWire()
+  if (compDrag) cancelCompDrag()
 }
 
 function onBlur(): void {
@@ -598,6 +658,18 @@ function onWirePress(wireId: string, side: 'top' | 'bottom', event: MouseEvent):
 function onWheel(side: 'top' | 'bottom', event: WheelEvent): void {
   const el = side === 'top' ? topPaneEl.value : bottomPaneEl.value
   if (!el) return
+
+  // Story 6.7: Ctrl+wheel steps through the palette — up advances (red →
+  // orange), down retreats (red → white), wrapping at the ends. The
+  // preventDefault keeps the browser from zooming the page.
+  if (event.ctrlKey) {
+    event.preventDefault()
+    const names = Object.keys(WIRE_PALETTE)
+    const i = Math.max(0, names.indexOf(ui.wireColor))
+    const step = event.deltaY < 0 ? 1 : -1
+    ui.setWireColor(names[(i + step + names.length) % names.length])
+    return
+  }
 
   // Story 5.3: Shift+wheel rotates the ghost component. Plain wheel is
   // always zoom, even while a component is on the cursor.

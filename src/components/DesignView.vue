@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import BoardWorkspace from './BoardWorkspace.vue'
 import Toolbar from './Toolbar.vue'
+import ShortcutBar from './ShortcutBar.vue'
 import { useWorkspaceStore } from '../stores/workspace'
 
 const workspace = useWorkspaceStore()
@@ -10,10 +11,14 @@ const workspace = useWorkspaceStore()
   <template v-if="workspace.activeDesign">
     <!-- Story 9.1: the toolbar owns the left edge of the working area, with
          the board panes to its right; the net list (Story 7.3) lives at the
-         bottom of the toolbar. -->
+         bottom of the toolbar. Story 1.4: the shortcut hints bar runs along
+         the bottom of the working area, right of the toolbar. -->
     <div class="design-body">
       <Toolbar />
-      <BoardWorkspace />
+      <div class="main-col">
+        <BoardWorkspace />
+        <ShortcutBar />
+      </div>
     </div>
   </template>
 
@@ -27,6 +32,15 @@ const workspace = useWorkspaceStore()
 .design-body {
   flex: 1;
   display: flex;
+  min-height: 0;
+}
+
+/* Story 1.4: board panes above, shortcut hints bar below. */
+.main-col {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
   min-height: 0;
 }
 

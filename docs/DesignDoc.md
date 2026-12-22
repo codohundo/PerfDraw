@@ -92,7 +92,7 @@ perfboard designs open at once and switch between them with tabs.
 As a developer/user, I want the application built as a Vue single-page app so that it runs in
 the browser and can be served statically without a backend or installation.
 
-**Story 1.3 — Configurable keyboard shortcuts** (not implemented)
+**Story 1.3 — Configurable keyboard shortcuts** (implemented)
 As a user, I want the main mode and action shortcuts configurable in settings, so that I can
 switch tools and act without reaching for the toolbar. Defaults: **S** — Select mode; **W** —
 Wire mode; **D** — delete the selection; **R** — rotate/flip (see below). Hitting the Select or
@@ -104,6 +104,27 @@ component; while wiring in Manhattan mode it flips the remaining path. All four 
 configurable in the settings section (Story 9.4, alongside "Shift to highlight"); the shortcut
 guards keep working — typing these letters in a text field (net-name box, size inputs) never
 triggers an action.
+
+Implemented: the shortcuts live in the ui store (persisted with the other app settings in
+localStorage) and the board workspace's window key handler acts on them: S/W cancel anything in
+flight — pending component (ghost cleared), half-drawn wire chain, in-flight component move
+(put back where it started) — then switch tool exactly like the toolbar buttons; D deletes the
+pinned selection like Delete/Backspace; R rotates the pending ghost a quarter-turn while
+placing, or flips the Manhattan bend order ('hv' ↔ 'vh') while a wire is being drawn — the same
+acts as Shift+wheel. A Shortcuts group in the settings section (one label + single-key input per
+action) rebinds them; invalid picks (empty or more than one character) are ignored and the input
+snaps back. The handler is keydown-only and inert while a text field is focused or Ctrl/Cmd/Alt
+is held, so browser chords (Ctrl+S, Ctrl+W) and typing stay untouched.
+
+**Story 1.4 — Shortcut hints bar** (implemented)
+As a user, I want a persistent bar listing all the keyboard and wheel shortcuts, so that I can
+learn and remember them without digging through settings. Implemented: a slim hints bar runs
+along the bottom of the working area, to the right of the toolbar (under both board panes),
+listing every shortcut as a key chip with its action — the configurable keys (Story 1.3: Select,
+Wire, Delete, rotate/flip), the fixed wire-tool keys (Story 6.7: 1–4 sizes, Ctrl+wheel colour),
+and the long-standing ones (Shift+wheel rotate/bend, wheel zoom, Escape, Shift+hover highlight
+scope). The configurable entries read the live settings, so rebinding a key updates the bar
+immediately.
 
 ### Epic 2 — Document Model & Persistence
 
@@ -332,6 +353,16 @@ coordinate, the next segment continues from it (chaining, Story 6.1), and the pa
 completely untouched visually — no highlight, no marker; it is just a corner in the wire.
 Right-drag pan is unaffected: a right press that travels is a pan, one that stays put is a
 right-click. Wires saved before vias existed load with every endpoint connected.
+
+**Story 6.7 — Wire size and colour shortcuts** (implemented)
+As a user, I want fixed keyboard and wheel shortcuts for the wire tool's size and colour, so that
+I can change them without moving the mouse to the toolbar. While in wire mode, keys **1/2/3/4**
+select the wire size tiny/small/medium/large, exactly like the size buttons. **Ctrl+wheel** over
+either board pane steps through the palette in order — wheel up advances (red → orange), wheel
+down retreats (red → white), wrapping at both ends — and changes the wire tool's colour for
+newly drawn wires. The browser's own Ctrl+wheel page zoom is suppressed over the panes. These
+keys are fixed (not configurable, unlike Story 1.3); the shortcut hints bar (Story 1.4) lists
+them.
 
 ### Epic 7 — Nets
 

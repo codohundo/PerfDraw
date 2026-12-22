@@ -109,6 +109,20 @@ function onSizeChange(which: 'width' | 'height', event: Event): void {
 function onHighlightChange(event: Event): void {
   ui.setShiftToHighlight((event.target as HTMLInputElement).checked)
 }
+
+/** Story 1.3: rebind a shortcut; the input snaps back if the pick is invalid. */
+const shortcutRows: Array<{ key: 'select' | 'wire' | 'delete' | 'rotate'; label: string }> = [
+  { key: 'select', label: 'Select' },
+  { key: 'wire', label: 'Wire' },
+  { key: 'delete', label: 'Delete' },
+  { key: 'rotate', label: 'Rotate/flip' },
+]
+
+function onShortcutChange(which: 'select' | 'wire' | 'delete' | 'rotate', event: Event): void {
+  const input = event.target as HTMLInputElement
+  ui.setShortcut(which, input.value)
+  input.value = ui.shortcuts[which]
+}
 </script>
 
 <template>
@@ -292,6 +306,22 @@ function onHighlightChange(event: Event): void {
             Shift to highlight
           </label>
         </div>
+
+        <!-- Story 1.3: configurable single-key shortcuts. -->
+        <div class="group">
+          <span class="group-label">Shortcuts</span>
+          <div v-for="row in shortcutRows" :key="row.key" class="shortcut-row">
+            <span class="shortcut-label">{{ row.label }}</span>
+            <input
+              class="size-input shortcut-input"
+              type="text"
+              maxlength="1"
+              :value="ui.shortcuts[row.key]"
+              :aria-label="`${row.label} shortcut key`"
+              @change="onShortcutChange(row.key, $event)"
+            />
+          </div>
+        </div>
       </template>
     </div>
 
@@ -437,5 +467,25 @@ function onHighlightChange(event: Event): void {
   color: rgba(255, 255, 255, 0.45);
   font-size: 10px;
   line-height: 1.5;
+}
+
+/* Story 1.3: one row per shortcut — label left, single-key input right. */
+.shortcut-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.shortcut-label {
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 11px;
+}
+
+.shortcut-input {
+  width: 28px;
+  text-align: center;
+  text-transform: lowercase;
 }
 </style>

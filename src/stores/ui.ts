@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { reactive, ref } from 'vue'
 import {
   DEFAULT_WIRE_COLOR,
   DEFAULT_WIRE_ROUTING,
@@ -49,24 +49,56 @@ function loadWireDefaults(): StoredWireDefaults {
 }
 
 /**
- * Application settings (PerfDraw menu). `shiftToHighlight` (Epic 8) flips
- * what a plain hover highlights: unchecked highlights the whole net, checked
- * highlights just the segment under the cursor — holding Shift flips either
- * way. Persisted like the wire defaults.
+ * Application settings. `shiftToHighlight` (Epic 8) flips what a plain hover
+ * highlights: unchecked highlights the whole net, checked highlights just the
+ * segment under the cursor — holding Shift flips either way. The keyboard
+ * shortcuts (Story 1.3) name the keys for Select mode, Wire mode, delete and
+ * rotate/flip; all are user-configurable single keys with sensible defaults.
+ * Persisted like the wire defaults.
  */
+export interface ShortcutKeys {
+  select: string
+  wire: string
+  delete: string
+  rotate: string
+}
+
 interface StoredSettings {
   shiftToHighlight: boolean
+  shortcuts: ShortcutKeys
+}
+
+export const DEFAULT_SHORTCUTS: ShortcutKeys = {
+  select: 's',
+  wire: 'w',
+  delete: 'd',
+  rotate: 'r',
+}
+
+/** A shortcut is one printable character; anything else keeps the default. */
+function shortcutOr(raw: unknown, fallback: string): string {
+  return typeof raw === 'string' && raw.length === 1 ? raw.toLowerCase() : fallback
 }
 
 function loadSettings(): StoredSettings {
-  const fallback: StoredSettings = { shiftToHighlight: false }
+  const fallback: StoredSettings = {
+    shiftToHighlight: false,
+    shortcuts: { ...DEFAULT_SHORTCUTS },
+  }
   try {
     const raw = localStorage.getItem(SETTINGS_KEY)
     if (!raw) return fallback
     const p = JSON.parse(raw) as Partial<StoredSettings> | null
     if (!p || typeof p !== 'object') return fallback
+    const s = (p.shortcuts ?? {}) as Partial<ShortcutKeys>
     return {
       shiftToHighlight: p.shiftToHighlight === true,
+      shortcuts: {
+        select: shortcutOr(s.select, DEFAULT_SHORTCUTS.select),
+        wire: shortcutOr(s.wire, DEFAULT_SHORTCUTS.wire),
+        delete: shortcutOr(s.delete, DEFAULT_SHORTCUTS.delete),
+        rotate: shortcutOr(s.rotate, DEFAULT_SHORTCUTS.rotate),
+      },
     }
   } catch {
     return fallback
@@ -212,13 +244,20 @@ export const useUiStore = defineStore('ui', () => {
     saveWireDefaults()
   }
 
-  // --- Settings (PerfDraw menu) ---
+  // --- Settings ---
   const settings = loadSettings()
   const shiftToHighlight = ref<boolean>(settings.shiftToHighlight)
 
+  // Story 1.3: configurable shortcuts. The board workspace's key handler
+  // looks these up on every press; the settings section edits them.
+  const shortcuts = reactive<ShortcutKeys>({ ...settings.shortcuts })
+
   function saveSettings(): void {
     try {
-      const payload: StoredSettings = { shiftToHighlight: shiftToHighlight.value }
+      const payload: StoredSettings = {
+        shiftToHighlight: shiftToHighlight.value,
+        shortcuts: { ...shortcuts },
+      }
       localStorage.setItem(SETTINGS_KEY, JSON.stringify(payload))
     } catch {
       // Storage unavailable — the preference just won't persist.
@@ -227,6 +266,14 @@ export const useUiStore = defineStore('ui', () => {
 
   function setShiftToHighlight(on: boolean): void {
     shiftToHighlight.value = on
+    saveSettings()
+  }
+
+  /** Story 1.3: rebind one shortcut; empty or multi-char picks are ignored. */
+  function setShortcut(which: keyof ShortcutKeys, key: string): void {
+    const k = key.trim().toLowerCase()
+    if (k.length !== 1) return
+    shortcuts[which] = k
     saveSettings()
   }
 
@@ -255,5 +302,7 @@ export const useUiStore = defineStore('ui', () => {
     setWireRouting,
     shiftToHighlight,
     setShiftToHighlight,
+    shortcuts,
+    setShortcut,
   }
 })
