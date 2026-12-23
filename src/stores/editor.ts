@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { reactive } from 'vue'
 import type { LibraryComponent, Pin, Point } from '../model/component'
+import { DEFAULT_PIN_LABEL_ANCHOR, DEFAULT_PIN_LABEL_DIRECTION } from '../model/component'
 import { useLibraryStore } from './library'
 import { uid } from '../utils/uid'
 
@@ -269,6 +270,8 @@ function emptyDraft(): LibraryComponent {
     outline: [],
     pins: [] as Pin[],
     refPrefix: '',
+    pinLabelAnchor: DEFAULT_PIN_LABEL_ANCHOR,
+    pinLabelDirection: DEFAULT_PIN_LABEL_DIRECTION,
   }
 }
 

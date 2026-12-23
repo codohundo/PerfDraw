@@ -16,6 +16,7 @@ import {
   type WireRouting,
 } from '../model/wire'
 import { computeNets, netKey, type Net, type NetPin } from '../model/nets'
+import { pinLabelPlacement } from '../model/component'
 import { useLibraryStore } from '../stores/library'
 import { useUiStore } from '../stores/ui'
 
@@ -114,6 +115,12 @@ interface DrawnComponent {
   partName: string
   partNameX: number
   partNameY: number
+  /**
+   * Story 10.7: per-pin label placement, resolved from the part's anchor +
+   * direction settings (mirrored horizontally on the bottom pane so labels
+   * stay on the same physical side of each pin).
+   */
+  pinLabel: { dx: number; dy: number; rotation: number; textAnchor: 'start' | 'end' }
 }
 
 const drawn = computed<DrawnComponent[]>(() => {
@@ -135,6 +142,24 @@ const drawn = computed<DrawnComponent[]>(() => {
     // A hair off the top border: the text baseline sits 0.15 units above the
     // box top, so the label reads as attached to the package.
     const labelY = hasBox ? Math.min(...boxYs) - 0.15 : placed.y - 0.7
+    // Story 10.7: the part chooses where its pin labels anchor and which way
+    // they run. On the mirrored pane the horizontal side flips (a label
+    // physically right of a pin reads left of it through the board), so the
+    // x offset mirrors and horizontal text swaps its anchor end.
+    const pl = pinLabelPlacement(comp.pinLabelAnchor, comp.pinLabelDirection)
+    const pinLabel = props.mirror
+      ? {
+          dx: -pl.dx,
+          dy: pl.dy,
+          rotation: pl.rotation,
+          textAnchor:
+            pl.rotation === 0
+              ? pl.textAnchor === 'start'
+                ? ('end' as const)
+                : ('start' as const)
+              : pl.textAnchor,
+        }
+      : pl
     out.push({
       id: placed.id,
       seeThrough: placed.side !== mySide,
@@ -156,6 +181,7 @@ const drawn = computed<DrawnComponent[]>(() => {
       partName: comp.name,
       partNameX: labelX,
       partNameY: hasBox ? Math.max(...boxYs) + 0.85 : placed.y + 1.4,
+      pinLabel,
     })
   }
   // See-through footprints first, solid ones on top.
@@ -686,12 +712,19 @@ const netHi = computed(() => {
           @mouseleave="hoverPad(null)"
         />
         <!-- Pin labels (settings checkboxes): the number, and the pin name
-             beside it when the pin carries one. -->
+             beside it when the pin carries one. Placement comes from the
+             part's anchor + direction settings (Story 10.7). -->
         <template v-for="(pin, i) in d.pins" :key="`n${i}`">
           <text
             v-if="ui.labels.pinNumbers || ui.labels.pinNames"
-            :x="pin.x + 0.35"
-            :y="pin.y + 0.22"
+            :x="pin.x + d.pinLabel.dx"
+            :y="pin.y + d.pinLabel.dy"
+            :transform="
+              d.pinLabel.rotation
+                ? `rotate(${d.pinLabel.rotation} ${pin.x + d.pinLabel.dx} ${pin.y + d.pinLabel.dy})`
+                : undefined
+            "
+            :text-anchor="d.pinLabel.textAnchor"
             class="pin-num"
           >
             {{ pinText(pin) }}

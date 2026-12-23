@@ -12,6 +12,95 @@ export interface Point {
   y: number
 }
 
+/**
+ * Story 10.7: where a pin's number/name label anchors, relative to the pin
+ * centre — a 3×3 grid of positions, each half a pitch away (the centre one
+ * sits on the pin itself). Named tl/tm/tr/ml/mm/mr/bl/bm/br.
+ */
+export type PinLabelAnchor =
+  | 'tl' | 'tm' | 'tr'
+  | 'ml' | 'mm' | 'mr'
+  | 'bl' | 'bm' | 'br'
+
+/** Story 10.7: which way the pin label text runs from its anchor point. */
+export type PinLabelDirection = 'up' | 'down' | 'left' | 'right'
+
+export const DEFAULT_PIN_LABEL_ANCHOR: PinLabelAnchor = 'br'
+export const DEFAULT_PIN_LABEL_DIRECTION: PinLabelDirection = 'right'
+
+const PIN_LABEL_ANCHORS: readonly PinLabelAnchor[] = [
+  'tl', 'tm', 'tr', 'ml', 'mm', 'mr', 'bl', 'bm', 'br',
+]
+const PIN_LABEL_DIRECTIONS: readonly PinLabelDirection[] = ['up', 'down', 'left', 'right']
+
+/** The anchor's offset from the pin centre, in pad pitches. */
+export function pinLabelAnchorOffset(anchor: PinLabelAnchor): Point {
+  const col = anchor[1]
+  const row = anchor[0]
+  return {
+    x: col === 'l' ? -0.5 : col === 'r' ? 0.5 : 0,
+    y: row === 't' ? -0.5 : row === 'b' ? 0.5 : 0,
+  }
+}
+
+/** Validate a stored/imported anchor; anything unrecognised is the default. */
+export function pinLabelAnchorOr(raw: unknown): PinLabelAnchor {
+  return typeof raw === 'string' &&
+    (PIN_LABEL_ANCHORS as readonly string[]).includes(raw)
+    ? (raw as PinLabelAnchor)
+    : DEFAULT_PIN_LABEL_ANCHOR
+}
+
+/** Validate a stored/imported direction; anything unrecognised is the default. */
+export function pinLabelDirectionOr(raw: unknown): PinLabelDirection {
+  return typeof raw === 'string' &&
+    (PIN_LABEL_DIRECTIONS as readonly string[]).includes(raw)
+    ? (raw as PinLabelDirection)
+    : DEFAULT_PIN_LABEL_DIRECTION
+}
+
+/**
+ * Story 10.7: where and how a pin's label is drawn, resolved from the
+ * component's anchor + direction settings. dx/dy are the label point's
+ * offset from the pin centre in pad pitches (including the small baseline
+ * nudge that centres the glyphs on the anchor row/column); rotation is the
+ * SVG rotate() angle in degrees (0 for horizontal text); textAnchor picks
+ * which end of the string sits on the label point. The board renderer and
+ * the editor's preview both resolve labels through this, so what the
+ * editor shows is what the board draws.
+ */
+export interface PinLabelPlacement {
+  dx: number
+  dy: number
+  rotation: number
+  textAnchor: 'start' | 'end'
+}
+
+/** Baseline nudge (pitches) that centres ~0.7px text on its anchor line. */
+const LABEL_BASELINE = 0.25
+
+export function pinLabelPlacement(
+  anchor: PinLabelAnchor,
+  direction: PinLabelDirection,
+): PinLabelPlacement {
+  const a = pinLabelAnchorOffset(anchor)
+  switch (direction) {
+    case 'left':
+      // Horizontal, ending at the anchor: the text runs left from it.
+      return { dx: a.x, dy: a.y + LABEL_BASELINE, rotation: 0, textAnchor: 'end' }
+    case 'up':
+      // Rotated a quarter-turn counter-clockwise: text runs up from the
+      // anchor; the baseline nudge moves it along local +y (screen +x).
+      return { dx: a.x + LABEL_BASELINE, dy: a.y, rotation: -90, textAnchor: 'start' }
+    case 'down':
+      // Rotated clockwise: text runs down from the anchor (screen -x nudge).
+      return { dx: a.x - LABEL_BASELINE, dy: a.y, rotation: 90, textAnchor: 'start' }
+    default:
+      // Horizontal, starting at the anchor: the text runs right from it.
+      return { dx: a.x, dy: a.y + LABEL_BASELINE, rotation: 0, textAnchor: 'start' }
+  }
+}
+
 export interface Pin extends Point {
   name: string
   /**
@@ -46,6 +135,13 @@ export interface LibraryComponent {
    * Empty/absent means the prefix is inferred from the name/category.
    */
   refPrefix: string
+  /**
+   * Story 10.7: where this part's pin number/name labels anchor relative
+   * to each pin centre (3×3 grid, half-pitch steps); default bottom-right.
+   */
+  pinLabelAnchor: PinLabelAnchor
+  /** Story 10.7: which way the pin label text runs from its anchor; default right. */
+  pinLabelDirection: PinLabelDirection
 }
 
 /** One library JSON file may contain several components. */
@@ -66,6 +162,10 @@ export interface LibraryFileComponent {
   pins?: Pin[]
   /** Story 5.4: reference-designator prefix override, e.g. "U". */
   refPrefix?: string
+  /** Story 10.7: pin label anchor ("tl"…"br"); absent = default "br". */
+  pinLabelAnchor?: string
+  /** Story 10.7: pin label text direction; absent = default "right". */
+  pinLabelDirection?: string
 }
 
 /**
@@ -129,5 +229,7 @@ export function normalizeComponent(raw: LibraryFileComponent): LibraryComponent 
     pins: Array.isArray(raw.pins) ? raw.pins : [],
     refPrefix:
       typeof raw.refPrefix === 'string' ? raw.refPrefix.trim().toUpperCase() : '',
+    pinLabelAnchor: pinLabelAnchorOr(raw.pinLabelAnchor),
+    pinLabelDirection: pinLabelDirectionOr(raw.pinLabelDirection),
   }
 }

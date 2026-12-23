@@ -796,7 +796,8 @@ turn any of them off, so that the board stays readable no matter how densely it 
 
 Implemented: a placed component draws its library **part name** centred a hair below the bottom
 edge of its body (the reference designator keeps the top edge), and a pin that carries a name
-draws it beside its number ("3 Q" style; a nameless pin shows just the number). The Settings
+draws it beside its number ("3 Q" style; a nameless pin shows just the number). Where the label
+sits and which way it runs is configurable per part (Story 10.7). The Settings
 section gains a "Labels" group with one checkbox per label field — **Reference designators**
 (the top-edge instance ref), **Part names**, **Pin numbers** and **Pin names** — each toggling
 instantly on both panes (and on the see-through footprints, which fade with the rest of the
@@ -895,6 +896,26 @@ geometry through the library by GUID, an edited part's placed instances pick up 
 outline immediately; the top menus refresh with the new name/category. Saving also resurrects a
 tombstoned part (saving is an explicit act).
 
+**Story 10.7 — Pin label anchor and text direction** (implemented)
+As a user, I want to configure where a part's pin number/name labels sit relative to each pin
+and which way the text runs, so that dense parts can label their pins without collisions.
+
+Implemented: the component editor's properties frame gains a "Pin labels" control with two
+radio clusters and a live preview. The **anchor** control is a 3×3 grid of radio buttons on a
+pin: the centre cell is the pin itself, and the other eight sit half a pitch away in the
+surrounding directions (top-left through bottom-right); the selected cell is the label's anchor
+point (default: bottom right). The **direction** control is a diamond of four radio buttons
+around the anchor point — up / left / right / down — choosing which way the text runs from it:
+right and left are horizontal (the text starts, resp. ends, at the anchor), up and down are
+quarter-turn rotations (the text runs up, resp. down, from the anchor). Default: right. A small
+sample-pin preview shows the current combination as it will draw. Both settings are per library
+part (`pinLabelAnchor` / `pinLabelDirection` in the library JSON, defaulted and validated on
+load/import like every other field), and every placed instance of the part draws its pin
+numbers/names through them on both panes — the bottom pane mirrors the horizontal side so a
+label stays on the same physical side of its pin seen through the board. The board renderer and
+the editor preview resolve placement through one shared helper, so the preview is what the board
+draws. The Settings label checkboxes (Story 9.7) still gate whether pin labels draw at all.
+
 ---
 
 ## Technical Notes
@@ -916,7 +937,9 @@ tombstoned part (saving is an explicit act).
   naturally with the explicit board-size settings in Story 9.4.
 - Configurable label orientation/placement in the component editor — the author of a part picks
   where (and which way up) the reference designator and part name sit on the body, instead of
-  every part inheriting the fixed top/bottom-edge anchoring of Story 9.7.
+  every part inheriting the fixed top/bottom-edge anchoring of Story 9.7. (Pin number/name
+  labels already have per-part anchor + direction controls — Story 10.7; this is the same idea
+  for the two body-edge labels.)
 - More default components — grow the bundled library beyond the current samples (common ICs,
   transistors, passive values, connectors) so a fresh install can draw real designs immediately.
 - Show the board's physical size — the pad count is known and the pitch is fixed at 0.1", but the

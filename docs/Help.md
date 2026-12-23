@@ -81,6 +81,12 @@ and category.
     type a new path. Empty means "(Uncategorized)".
   - **Ref prefix** — override for the instance designator prefix (empty = inferred from the
     name/category, e.g. U for ICs).
+  - **Pin labels** — where each pin's number/name label sits and which way it runs. The anchor
+    control is a 3×3 grid of dots on a pin: pick the cell half a pitch away from the pin centre
+    that the label should anchor to (default: bottom right). The direction diamond (up / left /
+    right / down) picks which way the text runs from that point (default: right). A small
+    preview shows the result as it will draw. This is per part — every instance of it uses the
+    same placement.
 - **Save to library** validates everything and writes the part immediately — it appears in the
   Part menus and is placeable at once. Cancel/Escape discard the draft.
 
