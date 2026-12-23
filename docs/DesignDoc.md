@@ -185,7 +185,7 @@ the board. Both board views pan together such that I am always looking at the sa
 board: dragging on the top view moves the bottom view in the opposite direction (mirrored), keeping
 the two views aligned.
 
-**Story 3.6 — Board and pad colours** (not implemented)
+**Story 3.6 — Board and pad colours** (implemented)
 As a user, I want the board and pad colours specified so that the workspace reads consistently and
 any change is a deliberate, recorded decision. Canonical defaults (as implemented in Epics 3/5):
 board body dark green `#23402f` with a faint light outline; each pad a dark hole `#101410` with a
@@ -193,6 +193,16 @@ copper ring `#b87333`; placed-component pins gold dots `#f2d374` with white pin 
 sides; component body outlines light blue `rgba(170, 195, 255, 0.85)` with a faint fill. See-through
 footprints on the opposite side keep the pin colour and fade the outline and label (Story 5.2).
 Any future change to these colours must be recorded here.
+
+Implemented: audited against the rendering — every canonical value already matched the code
+exactly, so this story is the recorded decision itself, now with the supporting values pinned
+too. The full canonical set (all in `BoardSide.vue`): board body fill `#23402f`, body outline
+`rgba(255, 255, 255, 0.18)` at 0.15 pad stroke; pad hole `#101410`, copper ring `#b87333` at 0.12
+pad stroke; pin dot `#f2d374` with a 0.06 black edge (`rgba(0, 0, 0, 0.5)`); pin numbers
+`rgba(255, 255, 255, 0.85)` on both sides; component outline stroke `rgba(170, 195, 255, 0.85)`
+with fill `rgba(140, 170, 255, 0.1)`, label `rgba(255, 255, 255, 0.8)`; see-through footprints
+(and the opposite side's wires) fade to 0.35 opacity while pins and pin numbers stay full-colour.
+These literals are the source of truth: a future change edits this note in the same change.
 
 ### Epic 4 — Component Library
 
