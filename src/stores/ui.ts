@@ -159,6 +159,16 @@ export const useUiStore = defineStore('ui', () => {
     if (id !== null) hoverNetKey.value = null
   }
 
+  // Story 9.5: the component list's rows light up their component on both
+  // board panes through this shared id — the same pattern as the net hover.
+  // It rings pins rather than highlighting a net, so it is independent of
+  // the two net-highlight targets above.
+  const hoverComponentId = ref<string | null>(null)
+
+  function setHoverComponentId(id: string | null): void {
+    hoverComponentId.value = id
+  }
+
   // Epic 8: whether Shift is currently held, so hovering can react while it
   // is pressed (session-only; refreshed by the board workspace's key
   // listeners).
@@ -297,6 +307,8 @@ export const useUiStore = defineStore('ui', () => {
     setHoverNetKey,
     hoverWireId,
     setHoverWireId,
+    hoverComponentId,
+    setHoverComponentId,
     shiftHeld,
     setShiftHeld,
     pinned,

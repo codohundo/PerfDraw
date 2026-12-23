@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import CompList from './CompList.vue'
 import NetList from './NetList.vue'
 import { useHistoryStore } from '../stores/history'
 import { useUiStore } from '../stores/ui'
@@ -332,7 +333,9 @@ function onShortcutChange(which: 'select' | 'wire' | 'delete' | 'rotate', event:
       </template>
     </div>
 
-    <!-- Net list (Story 7.3): always visible at the bottom of the toolbar. -->
+    <!-- Component list (Story 9.5) above the net list (Story 7.3): both
+         always visible in the strip at the bottom of the toolbar. -->
+    <CompList />
     <NetList />
   </div>
 </template>

@@ -674,12 +674,23 @@ the active design's board immediately. Shrinking does not delete or move items o
 bounds — they stay part of the design, and auto-expansion on placement (Story 3.3) still applies;
 the view re-clamps to the new board.
 
-**Story 9.5 — Component list** (not implemented)
+**Story 9.5 — Component list** (implemented)
 As a user, I want a list of the components placed on the active design — reference designator,
 part type and pin count — shown alongside the net list in the toolbar, so that I can review what
 is on the board at a glance and find a part by its reference designator without hunting around
 the pad grid. Hovering a row highlights that component on both board panes, the same pattern as
 the net list (Story 7.3).
+
+Implemented: the bottom strip's two lists stack in the left toolbar — "Components" above "Nets"
+(the net list moved here in Story 9.1, so "alongside" is the shared strip). Each row shows the
+instance's reference designator (falling back to the library name for pre-designator saves), the
+part name, and the pin count, sorted by reference with natural ordering (U2 before U10) and the
+count falling back to an em dash when the library part is missing. Wiring-tool pins — the
+library's "Pin" part, TPs — are left out: they are solder joints the net list already shows, not
+parts to find. Hovering a row rings that component's pins on both board panes through the shared
+`hoverComponentId` (the rings are independent of the net highlight, which lights up a different
+layer), and clicking a row pins/unpins the component — Ctrl/Cmd-click adds, Story 8.4 — so the
+row is also a Delete target and a multi-selection member, and Delete/undo work unchanged.
 
 **Story 9.6 — Board trimming** (not implemented)
 As a user, I want to trim an oversized board down to my design, so that the layout has no wasted

@@ -445,10 +445,13 @@ const pinnedNetKey = computed(() => {
 
 /**
  * Epic 8: a pinned component keeps its pins ringed (Story 8.3); Story 8.4
- * rings every pinned component's pins on this side.
+ * rings every pinned component's pins on this side. Story 9.5 adds the
+ * component-list row hover: the hovered component rings too, so the list and
+ * the board light each other up like the net list does.
  */
 const pinnedCompPins = computed(() => {
   const ids = new Set(ui.pinned.filter((p) => p.kind === 'component').map((p) => p.id))
+  if (ui.hoverComponentId) ids.add(ui.hoverComponentId)
   if (ids.size === 0) return null
   const pins: { x: number; y: number }[] = []
   for (const d of drawn.value) {
