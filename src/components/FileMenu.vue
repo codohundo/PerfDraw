@@ -163,7 +163,10 @@ async function onFileChosen(event: Event): Promise<void> {
     </template>
 
     <LibraryManager v-if="managerOpen" @close="managerOpen = false" />
-    <ComponentEditor v-if="editor.open" @close="editor.close()" />
+    <!-- One editor window at a time: while the manager is open it hosts the
+         editor itself, so this instance stays out of the way (two mounted
+         copies would stack, and their same-named radio groups interfere). -->
+    <ComponentEditor v-if="editor.open && !managerOpen" @close="editor.close()" />
 
     <input
       ref="fileInput"

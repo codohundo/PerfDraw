@@ -3,7 +3,13 @@ import { computed, ref, watch } from 'vue'
 import EditorCanvas from './EditorCanvas.vue'
 import { useEditorStore } from '../stores/editor'
 import { useLibraryStore } from '../stores/library'
-import { pinLabelPlacement, type PinLabelAnchor, type PinLabelDirection } from '../model/component'
+import {
+  pinLabelPlacement,
+  DEFAULT_PIN_LABEL_ANCHOR,
+  DEFAULT_PIN_LABEL_DIRECTION,
+  type PinLabelAnchor,
+  type PinLabelDirection,
+} from '../model/component'
 
 /**
  * Epic 10 — the component editor window (Story 10.1): a modal window with
@@ -140,6 +146,18 @@ const dirCells: DirCell[] = [
 const labelPreview = computed(() =>
   pinLabelPlacement(editor.draft.pinLabelAnchor, editor.draft.pinLabelDirection),
 )
+
+/**
+ * The factory settings, ringed on their buttons so the default is visible
+ * next to the current pick: a ring means "default", the fill means "selected
+ * now" — a ringed-and-filled button is the default in use.
+ */
+const defaultAnchor = DEFAULT_PIN_LABEL_ANCHOR
+const defaultDirection = DEFAULT_PIN_LABEL_DIRECTION
+
+function cellTitle(title: string, isDefault: boolean): string {
+  return isDefault ? `${title} — default` : title
+}
 </script>
 
 <template>
@@ -227,12 +245,17 @@ const labelPreview = computed(() =>
                 <div class="anchor-grid" role="radiogroup" aria-label="Pin label anchor">
                   <template v-for="(cell, i) in anchorCells" :key="i">
                     <span v-if="cell.value === null" class="anchor-pin" :title="cell.title"></span>
-                    <label v-else class="anchor-cell" :title="cell.title">
+                    <label
+                      v-else
+                      class="anchor-cell"
+                      :title="cellTitle(cell.title, cell.value === defaultAnchor)"
+                    >
                       <input
                         type="radio"
                         name="pin-label-anchor"
-                        :checked="editor.draft.pinLabelAnchor === cell.value"
-                        @change="editor.draft.pinLabelAnchor = cell.value ?? 'br'"
+                        :value="cell.value!"
+                        v-model="editor.draft.pinLabelAnchor"
+                        :class="{ 'is-default': cell.value === defaultAnchor }"
                       />
                     </label>
                   </template>
@@ -244,12 +267,17 @@ const labelPreview = computed(() =>
                       :class="i === 4 ? 'dir-center' : 'dir-empty'"
                       :title="cell.title"
                     ></span>
-                    <label v-else class="dir-cell" :title="cell.title">
+                    <label
+                      v-else
+                      class="dir-cell"
+                      :title="cellTitle(cell.title, cell.value === defaultDirection)"
+                    >
                       <input
                         type="radio"
                         name="pin-label-direction"
-                        :checked="editor.draft.pinLabelDirection === cell.value"
-                        @change="editor.draft.pinLabelDirection = cell.value ?? 'right'"
+                        :value="cell.value!"
+                        v-model="editor.draft.pinLabelDirection"
+                        :class="{ 'is-default': cell.value === defaultDirection }"
                       />
                     </label>
                   </template>
@@ -481,8 +509,10 @@ const labelPreview = computed(() =>
 
 .anchor-cell input {
   appearance: none;
-  width: 10px;
-  height: 10px;
+  /* Fill the whole cell: the selected button is a solid disc, obvious at a
+     glance next to the fainter unselected ones. */
+  width: 14px;
+  height: 14px;
   margin: 0;
   border-radius: 50%;
   border: 1px solid rgba(255, 255, 255, 0.35);
@@ -493,6 +523,12 @@ const labelPreview = computed(() =>
 .anchor-cell input:checked {
   background: #7896ff;
   border-color: #7896ff;
+}
+
+/* The factory-default cell: a faint ring around the button, visible whether
+   or not it is the current pick (filled = selected, ringed = default). */
+.anchor-cell input.is-default {
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.4);
 }
 
 /* The diamond: up/left/right/down radios around the anchor point. */
@@ -526,8 +562,9 @@ const labelPreview = computed(() =>
 
 .dir-cell input {
   appearance: none;
-  width: 10px;
-  height: 10px;
+  /* Whole-cell disc, same treatment as the anchor grid. */
+  width: 14px;
+  height: 14px;
   margin: 0;
   border-radius: 50%;
   border: 1px solid rgba(255, 255, 255, 0.35);
@@ -538,6 +575,11 @@ const labelPreview = computed(() =>
 .dir-cell input:checked {
   background: #7896ff;
   border-color: #7896ff;
+}
+
+/* The factory-default direction: same ring treatment as the anchor grid. */
+.dir-cell input.is-default {
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.4);
 }
 
 /* Sample-pin preview of the chosen anchor + direction. */

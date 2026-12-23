@@ -894,7 +894,10 @@ untouched, and saving keeps the part's GUID, updating it in place (also recorded
 so the edit survives reload and travels in exports). Because placed instances resolve their
 geometry through the library by GUID, an edited part's placed instances pick up the new pins and
 outline immediately; the top menus refresh with the new name/category. Saving also resurrects a
-tombstoned part (saving is an explicit act).
+tombstoned part (saving is an explicit act). Exactly one editor window exists at a time: while
+the manager is open it hosts the editor itself, and the File menu's editor instance stands down
+(two mounted copies would stack — and their same-named radio groups would uncheck each other,
+as the pin-label controls in Story 10.7 uncovered).
 
 **Story 10.7 — Pin label anchor and text direction** (implemented)
 As a user, I want to configure where a part's pin number/name labels sit relative to each pin
@@ -907,12 +910,16 @@ surrounding directions (top-left through bottom-right); the selected cell is the
 point (default: bottom right). The **direction** control is a diamond of four radio buttons
 around the anchor point — up / left / right / down — choosing which way the text runs from it:
 right and left are horizontal (the text starts, resp. ends, at the anchor), up and down are
-quarter-turn rotations (the text runs up, resp. down, from the anchor). Default: right. A small
+quarter-turn rotations (the text runs up, resp. down, from the anchor). Default: right. The
+selected button fills its whole cell — obvious at a glance — and each control's factory default
+is additionally ringed: filled = "selected now", ring = "default", ring + fill = the default is
+in use. A small
 sample-pin preview shows the current combination as it will draw. Both settings are per library
 part (`pinLabelAnchor` / `pinLabelDirection` in the library JSON, defaulted and validated on
 load/import like every other field), and every placed instance of the part draws its pin
-numbers/names through them on both panes — the bottom pane mirrors the horizontal side so a
-label stays on the same physical side of its pin seen through the board. The board renderer and
+numbers/names through them on both panes. Placement is screen-relative — both panes place a
+label identically, the same convention as every other board label (labels read normally through
+the board; they are annotations, not silkscreen). The board renderer and
 the editor preview resolve placement through one shared helper, so the preview is what the board
 draws. The Settings label checkboxes (Story 9.7) still gate whether pin labels draw at all.
 

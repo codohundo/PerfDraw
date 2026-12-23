@@ -117,8 +117,8 @@ interface DrawnComponent {
   partNameY: number
   /**
    * Story 10.7: per-pin label placement, resolved from the part's anchor +
-   * direction settings (mirrored horizontally on the bottom pane so labels
-   * stay on the same physical side of each pin).
+   * direction settings — screen-relative, so both panes place labels
+   * identically (the same convention as every other board label).
    */
   pinLabel: { dx: number; dy: number; rotation: number; textAnchor: 'start' | 'end' }
 }
@@ -143,23 +143,10 @@ const drawn = computed<DrawnComponent[]>(() => {
     // box top, so the label reads as attached to the package.
     const labelY = hasBox ? Math.min(...boxYs) - 0.15 : placed.y - 0.7
     // Story 10.7: the part chooses where its pin labels anchor and which way
-    // they run. On the mirrored pane the horizontal side flips (a label
-    // physically right of a pin reads left of it through the board), so the
-    // x offset mirrors and horizontal text swaps its anchor end.
-    const pl = pinLabelPlacement(comp.pinLabelAnchor, comp.pinLabelDirection)
-    const pinLabel = props.mirror
-      ? {
-          dx: -pl.dx,
-          dy: pl.dy,
-          rotation: pl.rotation,
-          textAnchor:
-            pl.rotation === 0
-              ? pl.textAnchor === 'start'
-                ? ('end' as const)
-                : ('start' as const)
-              : pl.textAnchor,
-        }
-      : pl
+    // they run. Placement is screen-relative — identical on both panes, like
+    // every other board label (they read normally through the board, they
+    // are annotations, not silkscreen).
+    const pinLabel = pinLabelPlacement(comp.pinLabelAnchor, comp.pinLabelDirection)
     out.push({
       id: placed.id,
       seeThrough: placed.side !== mySide,
