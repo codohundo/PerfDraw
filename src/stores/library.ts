@@ -145,6 +145,21 @@ export const useLibraryStore = defineStore('library', {
     },
 
     /**
+     * Epic 10, Story 10.5/10.6: write one component into the library — an
+     * existing GUID is updated in place (the part keeps its identity, so
+     * placed instances follow the edit), a new GUID is appended. The entry
+     * is recorded as an override like an import, so editor changes survive
+     * reloads and travel in exports. Saving resurrects a tombstoned part.
+     */
+    upsertComponent(comp: LibraryComponent): void {
+      const index = this.components.findIndex((c) => c.guid === comp.guid)
+      if (index === -1) this.components.push(comp)
+      else this.components[index] = comp
+      this.overrides[comp.guid] = comp
+      saveOverrides(this.overrides)
+    },
+
+    /**
      * Story 4.3: the whole library as one JSON document — every component
      * including tombstones, so a deletion survives export/import cycles and
      * hides the part on other machines' toolbars.

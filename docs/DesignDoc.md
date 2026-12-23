@@ -765,34 +765,89 @@ offset right of the pads; it now draws in the pane's mirrored frame like everyth
 
 ### Epic 10 — Component Editor
 
-**Story 10.1 — Editor window layout** (not implemented)
+**Story 10.1 — Editor window layout** (implemented)
 As a user, I want a component editor presented as a window containing a 0.1" pitch grid canvas,
 a small set of drawing tools (pin and outline), and a frame for entering the part's other
 properties, so that I can design new components without leaving the application.
 
-**Story 10.2 — Pin tool** (not implemented)
+Implemented: File → "New component…" opens the editor as a modal window over the board: the
+canvas draws a 0.1"-pitch grid (major lines every 0.5", axes through the origin — the part's
+reference pin, the same coordinate frame the board places parts in), middle-drag pans and
+Ctrl+wheel zooms like the board panes; the Pin/Outline tool buttons sit in the window header;
+the properties frame (Story 10.4) sits alongside the canvas with the selected pin's details
+and the Save/Cancel buttons. The editor works on a draft clone — Cancel/Escape/✕ discard it
+without touching the library; only a click that starts on the backdrop closes the window.
+Escape closes the window (and first clears the canvas selection when something is selected).
+
+**Story 10.2 — Pin tool** (implemented)
 As a user, I want a pin tool that lets me place pins on the 0.1" grid in the editor and name each
 pin, so that the component's electrical connections are defined precisely and readably.
 
-**Story 10.3 — Outline tool** (not implemented)
+Implemented: with the Pin tool active, clicking the grid places a pin snapped to the nearest
+0.1" intersection; each new pin gets the next unused positive number (numbers need not start at
+1 or be contiguous, per Story 4.1). Clicking an existing pin selects it — the properties frame
+shows "Pin N" with a name field (the pin's readable name, e.g. VCC; empty means the board shows
+just the number) and its coordinates. Dragging a selected pin moves it grid-snapped; Delete
+removes it; Escape clears the selection. Pins draw as gold dots with their number/name label.
+
+**Story 10.3 — Outline tool** (implemented)
 As a user, I want an outline tool that lets me draw the component's border/outline on the grid, so
 that the component's body and extent are shown when it is placed on the board.
 
-**Story 10.4 — Part properties** (not implemented)
+Implemented: with the Outline tool active, clicking the grid appends outline vertices (same
+grid-snapping as pins); the points draw as a green polygon (filled once three or more points
+exist) — exactly the `outline` field the board already renders when the part is placed, in the
+part's own coordinate frame. Clicking a vertex selects it (the properties frame shows its
+coordinates), dragging moves it grid-snapped, Delete removes it. The outline may be empty (a
+part with no drawn body) or three points or more; one or two points are refused at save time.
+
+**Story 10.4 — Part properties** (implemented)
 As a user, I want a properties frame for entering the part's name, category (including nested
 categories), label, and any other relevant part properties, so that the component is complete and
 lands in the right place in the top menu bar.
 
-**Story 10.5 — Save to library** (not implemented)
+Implemented: the properties frame beside the canvas carries the part's Name, Category, Ref
+prefix and Description. The category is a single " / "-separated path input — "ICs / DIP-14"
+types nested categories, and empty means "(Uncategorized)"; the path drives the top menu tree
+exactly like an imported part's. The input offers a dropdown of existing categories: every
+path used in the library plus all of its prefixes (a part filed under "ICs / DIP-14"
+contributes both "ICs" and "ICs / DIP-14"), deduped and sorted — picking one fills the
+field, typing a brand-new path still works. The ref prefix is the Story 5.4 override (empty
+= inferred from name/category). The frame doubles as the selection inspector: the selected
+pin's name and coordinates, or the selected outline point's coordinates.
+
+Riding along: placed-component labels now anchor to the part's drawn geometry — centred over
+the bounding box of its outline and pins, a hair off the top border — instead of the
+component origin, which is arbitrary for editor-made parts (the label used to land
+mid-body). Applies to every placed part, both panes.
+
+**Story 10.5 — Save to library** (implemented)
 As a user, I want saving a component to update the in-memory library model immediately (with a
 randomly generated GUID assigned to new components) and to offer exporting the library as a JSON
 download, so that new components are instantly usable in layouts and the library can be persisted
 on demand.
 
-**Story 10.6 — Edit existing components** (not implemented)
+Implemented: "Save to library" validates the draft under the Story 4.1 rules (name required, at
+least one pin, pin numbers positive integers and unique, outline empty or ≥3 points) and refuses
+with the error list shown beside the buttons when anything fails. A valid draft is written into
+the in-memory library immediately — a new part gets a random GUID (`crypto.randomUUID`), so it
+appears in the top menus and is placeable at once (verified: a one-pin part placed on the board,
+showing in the component and net lists) — and is recorded as a library override, so it survives
+reload. Persistence on demand is the existing File → "Export library…" (Story 4.3), which
+carries the new part like any other.
+
+**Story 10.6 — Edit existing components** (implemented)
 As a user, I want to open an existing library component in the editor and modify it (keeping its
 GUID), so that I can fix or improve components over time; saved changes update the in-memory
 library and the top menu bar.
+
+Implemented: every row of the manage-library dialog (Story 4.5) carries an Edit button opening
+the editor on that part — the draft is a plain deep clone, so cancelling leaves the library
+untouched, and saving keeps the part's GUID, updating it in place (also recorded as an override,
+so the edit survives reload and travels in exports). Because placed instances resolve their
+geometry through the library by GUID, an edited part's placed instances pick up the new pins and
+outline immediately; the top menus refresh with the new name/category. Saving also resurrects a
+tombstoned part (saving is an explicit act).
 
 ---
 

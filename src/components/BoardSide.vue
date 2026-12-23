@@ -120,6 +120,17 @@ const drawn = computed<DrawnComponent[]>(() => {
     const comp = library.components.find((c) => c.guid === placed.guid)
     if (!comp) continue
     const geo = placedGeometry(comp, placed)
+    // Label anchor: centred over the part's bounding box (outline + pins),
+    // just above its top edge. The component origin is arbitrary — editor
+    // parts anchor wherever their author drew — so the label follows the
+    // drawn body, not the origin.
+    const boxXs = [...geo.pins.map((p) => p.x), ...geo.outline.map((p) => p.x)]
+    const boxYs = [...geo.pins.map((p) => p.y), ...geo.outline.map((p) => p.y)]
+    const hasBox = boxXs.length > 0
+    const labelX = hasBox ? screenX((Math.min(...boxXs) + Math.max(...boxXs)) / 2) : screenX(placed.x)
+    // A hair off the top border: the text baseline sits 0.15 units above the
+    // box top, so the label reads as attached to the package.
+    const labelY = hasBox ? Math.min(...boxYs) - 0.15 : placed.y - 0.7
     out.push({
       id: placed.id,
       seeThrough: placed.side !== mySide,
@@ -133,8 +144,8 @@ const drawn = computed<DrawnComponent[]>(() => {
       // Story 5.4: the instance's reference designator (U0, R1, …); older
       // instances saved before designators existed fall back to the name.
       label: placed.ref || comp.name,
-      labelX: screenX(placed.x),
-      labelY: placed.y - 0.7,
+      labelX,
+      labelY,
     })
   }
   // See-through footprints first, solid ones on top.

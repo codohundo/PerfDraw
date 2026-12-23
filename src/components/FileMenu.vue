@@ -3,13 +3,16 @@ import { ref, watch } from 'vue'
 import { useUiStore } from '../stores/ui'
 import { useWorkspaceStore } from '../stores/workspace'
 import { useLibraryStore } from '../stores/library'
+import { useEditorStore } from '../stores/editor'
 import LibraryManager from './LibraryManager.vue'
+import ComponentEditor from './ComponentEditor.vue'
 import { useDesignNets } from '../composables/useDesignNets'
 import { netListText } from '../model/nets'
 
 const workspace = useWorkspaceStore()
 const ui = useUiStore()
 const library = useLibraryStore()
+const editor = useEditorStore()
 const { rows } = useDesignNets()
 const open = ref(false)
 const fileInput = ref<HTMLInputElement | null>(null)
@@ -145,10 +148,12 @@ async function onFileChosen(event: Event): Promise<void> {
         <button role="menuitem" @click="exportLibrary">Export library…</button>
         <button role="menuitem" @click="pickLibraryFile">Import library…</button>
         <button role="menuitem" @click="managerOpen = true; close()">Manage library…</button>
+        <button role="menuitem" @click="editor.openNew(); close()">New component…</button>
       </div>
     </template>
 
     <LibraryManager v-if="managerOpen" @close="managerOpen = false" />
+    <ComponentEditor v-if="editor.open" @close="editor.close()" />
 
     <input
       ref="fileInput"

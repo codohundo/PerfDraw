@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted } from 'vue'
 import { useLibraryStore } from '../stores/library'
+import { useEditorStore } from '../stores/editor'
+import ComponentEditor from './ComponentEditor.vue'
 
 /**
  * Story 4.5: the library manager — every part in the library (tombstones
@@ -8,9 +10,13 @@ import { useLibraryStore } from '../stores/library'
  * top menus and leaves a tombstone: placed instances keep working (Story
  * 4.6), exports record the deletion (Story 4.3), and a later import carrying
  * the part active brings it back (Story 4.4).
+ *
+ * Story 10.6: each row also carries an Edit action opening the component
+ * editor on that part (GUID kept); the editor renders on top of this dialog.
  */
 const emit = defineEmits<{ (e: 'close'): void }>()
 const library = useLibraryStore()
+const editor = useEditorStore()
 
 /** Escape closes the dialog, matching the app's other overlays. */
 function onKeydown(event: KeyboardEvent): void {
@@ -54,6 +60,11 @@ function remove(row: LibRow): void {
   }
   library.deleteComponent(row.guid)
 }
+
+/** Story 10.6: open this part in the component editor (keeps its GUID). */
+function edit(row: LibRow): void {
+  editor.openExisting(row.guid)
+}
 </script>
 
 <template>
@@ -72,7 +83,15 @@ function remove(row: LibRow): void {
             <span class="meta">{{ row.category }} · {{ row.pinCount }} {{ row.pinCount === 1 ? 'pin' : 'pins' }}</span>
           </div>
           <span v-if="row.deleted" class="tag">deleted</span>
-          <button v-else class="del" title="Delete from the library" @click="remove(row)">
+          <button class="edit" title="Edit in the component editor" @click="edit(row)">
+            Edit
+          </button>
+          <button
+            v-if="!row.deleted"
+            class="del"
+            title="Delete from the library"
+            @click="remove(row)"
+          >
             Delete
           </button>
         </li>
@@ -83,6 +102,10 @@ function remove(row: LibRow): void {
         exports stay in sync. Re-import the part as active to bring it back.
       </p>
     </div>
+
+    <!-- Story 10.6: the editor opens on top of the manager; saving updates
+         the library (and this list) in place. -->
+    <ComponentEditor v-if="editor.open" @close="editor.close()" />
   </div>
 </template>
 
@@ -215,6 +238,28 @@ function remove(row: LibRow): void {
   background: rgba(229, 72, 77, 0.2);
   border-color: rgba(229, 72, 77, 0.6);
   color: #fff;
+}
+
+/* Story 10.6: open the part in the component editor. Sits left of Delete on
+   active rows; on tombstoned rows (no Delete) it hugs the right edge. */
+.edit {
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 5px;
+  background: none;
+  color: rgba(255, 255, 255, 0.7);
+  font-size: 11px;
+  padding: 3px 8px;
+  cursor: pointer;
+}
+
+.edit:hover {
+  background: rgba(120, 160, 255, 0.2);
+  border-color: rgba(120, 160, 255, 0.6);
+  color: #fff;
+}
+
+.tag + .edit {
+  margin-left: auto;
 }
 
 .hint {
