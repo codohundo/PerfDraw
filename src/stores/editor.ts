@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { reactive } from 'vue'
 import type { LibraryComponent, Pin, Point } from '../model/component'
 import { useLibraryStore } from './library'
+import { uid } from '../utils/uid'
 
 /**
  * Epic 10 — the component editor (Stories 10.1–10.6).
@@ -23,7 +24,7 @@ export type EditorTool = 'pin' | 'outline'
 
 /** A fresh random GUID for newly created parts (Story 10.5). */
 function newGuid(): string {
-  return crypto.randomUUID()
+  return uid()
 }
 
 /** The smallest legal outline: three distinct points make a body. */

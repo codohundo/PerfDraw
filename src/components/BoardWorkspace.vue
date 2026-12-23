@@ -25,6 +25,7 @@ import { defaultRefPrefix, nextRef } from '../model/refprefix'
 import { isPinPart } from '../model/component'
 import { useDesignEdits } from '../composables/useDesignEdits'
 import { useHistoryStore } from '../stores/history'
+import { uid } from '../utils/uid'
 
 /**
  * Dual-side board view (Story 3.1): top side left, bottom side right.
@@ -361,7 +362,7 @@ function placeAt(side: 'top' | 'bottom', event: MouseEvent): void {
   // The lowest-numbered pin lands on the clicked pad (Story 5.3 tweak).
   const off = lowestPinOffset(comp, ghostRot.value)
   const placed: PlacedComponent = {
-    id: crypto.randomUUID(),
+    id: uid(),
     guid: comp.guid,
     side,
     x: spot.x - off.x,
@@ -503,7 +504,7 @@ function ensureWirePin(x: number, y: number, side: 'top' | 'bottom'): void {
   const pinPart = library.components.find(isPinPart)
   if (!pinPart) return // no "Pin" part in the library — nothing to name it with
   const placed: PlacedComponent = {
-    id: crypto.randomUUID(),
+    id: uid(),
     guid: pinPart.guid,
     side,
     x,
@@ -530,7 +531,7 @@ function commitSegment(to: GhostSpot, via: boolean): void {
   // segment, pins the click named, and restores the chain state).
   if (workspace.activeDesign) history.record(workspace.activeDesign)
   workspace.activeDesign?.wires.push({
-    id: crypto.randomUUID(),
+    id: uid(),
     side: from.side,
     x1: from.x,
     y1: from.y,
@@ -645,7 +646,7 @@ function onWirePress(wireId: string, side: 'top' | 'bottom', event: MouseEvent):
       1,
       {
         ...base,
-        id: crypto.randomUUID(),
+        id: uid(),
         x1: w.x1,
         y1: w.y1,
         x2: jx,
@@ -654,7 +655,7 @@ function onWirePress(wireId: string, side: 'top' | 'bottom', event: MouseEvent):
       },
       {
         ...base,
-        id: crypto.randomUUID(),
+        id: uid(),
         x1: jx,
         y1: jy,
         x2: w.x2,

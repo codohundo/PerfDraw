@@ -855,7 +855,10 @@ tombstoned part (saving is an explicit act).
 
 - **Hosting:** development may use a dev server, but the app must be testable from plain static
   files — no server-side processing and no absolute-path assumptions (use relative paths for the
-  library folder and assets).
+  library folder and assets). Because plain HTTP hosting (e.g., a LAN server) is an insecure
+  context in the browser, avoid secure-context-only APIs: `crypto.randomUUID()` is unavailable
+  there, so runtime IDs go through a `uid()` helper that falls back to a v4 UUID built from
+  `crypto.getRandomValues()`.
 - **Storage:** localStorage for persistence (layouts + library); JSON file download/upload for
   sharing and backup.
 
