@@ -501,10 +501,15 @@ const netHi = computed(() => {
   <div class="side">
     <div class="side-label">{{ label }}</div>
     <svg class="side-svg" :viewBox="viewBox" preserveAspectRatio="xMidYMid meet">
-      <!-- board body, slightly larger than the pad array -->
+      <!-- Board body, slightly larger than the pad array. Pads draw through
+           screenX(), so this pane's frame is the MIRRORED physical frame: the
+           body rect must be the mirror of the top pane's [originX-1.5,
+           originX+width+1.5], which lands at x=-2.5 here. Using the raw
+           originX was invisible while the board started at 0 and broke after
+           a left trim moved the origin (Story 9.6 bug). -->
       <rect
         class="board-body"
-        :x="originX - 1.5"
+        :x="mirror ? -2.5 : originX - 1.5"
         :y="originY - 1.5"
         :width="width + 3"
         :height="height + 3"

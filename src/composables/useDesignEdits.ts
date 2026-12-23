@@ -4,9 +4,12 @@ import { placedGeometry } from '../stores/board'
 import { useLibraryStore } from '../stores/library'
 import { useHistoryStore } from '../stores/history'
 import { useUiStore } from '../stores/ui'
-import { useWorkspaceStore } from '../stores/workspace'
+import { useWorkspaceStore, type Design } from '../stores/workspace'
 import type { Wire } from '../model/wire'
 import { useDesignNets } from './useDesignNets'
+
+/** Which side of the board a single-side trim removes pads from (Story 9.6). */
+export type TrimSide = 'left' | 'right' | 'top' | 'bottom'
 
 /**
  * Design editing (Epic 8, Story 8.5): the Delete key removes the pinned
@@ -140,5 +143,136 @@ export function useDesignEdits() {
     return true
   }
 
-  return { deletePinned }
+  // --- Board trimming (Story 9.6) ---
+
+  /**
+   * Every pad point the design uses: all placed pins (component pins and the
+   * connection pins the wiring tool adds, via placedGeometry) and every wire
+   * endpoint. Manhattan corners between endpoints lie on the endpoint box,
+   * so the endpoints alone are the design's bounding box.
+   */
+  function usedPoints(design: Design): { x: number; y: number }[] {
+    const pts: { x: number; y: number }[] = []
+    const libById = new Map(library.components.map((c) => [c.guid, c]))
+    for (const placed of design.board.components) {
+      const libComp = libById.get(placed.guid)
+      if (!libComp) continue
+      for (const p of placedGeometry(libComp, placed).pins) {
+        pts.push({ x: p.x, y: p.y })
+      }
+    }
+    for (const w of design.wires) {
+      pts.push({ x: w.x1, y: w.y1 }, { x: w.x2, y: w.y2 })
+    }
+    return pts
+  }
+
+  /** The design's bounding box of used pads, or null when nothing is placed. */
+  function usedBounds(design: Design): { minX: number; minY: number; maxX: number; maxY: number } | null {
+    const pts = usedPoints(design)
+    if (pts.length === 0) return null
+    let minX = pts[0].x
+    let minY = pts[0].y
+    let maxX = pts[0].x
+    let maxY = pts[0].y
+    for (const p of pts) {
+      if (p.x < minX) minX = p.x
+      if (p.x > maxX) maxX = p.x
+      if (p.y < minY) minY = p.y
+      if (p.y > maxY) maxY = p.y
+    }
+    return { minX, minY, maxX, maxY }
+  }
+
+  /**
+   * "Shrink to fit": shrink the board until the design's bounding box sits
+   * flush with the board edges — leftmost in the first column, topmost in
+   * the first row, rightmost in the last column, bottommost in the last row.
+   * Everything placed keeps its absolute pad coordinates; only the board's
+   * frame moves, so the design keeps its shape. Returns whether anything
+   * changed (already tight, or nothing placed → nothing to do).
+   */
+  function trimToFit(): boolean {
+    const design = workspace.activeDesign
+    if (!design) return false
+    const box = usedBounds(design)
+    if (!box) return false
+    const b = design.board
+    const w = box.maxX - box.minX + 1
+    const h = box.maxY - box.minY + 1
+    if (b.originX === box.minX && b.originY === box.minY && b.width === w && b.height === h) {
+      return false
+    }
+    history.record(design)
+    b.originX = box.minX
+    b.originY = box.minY
+    b.width = w
+    b.height = h
+    return true
+  }
+
+  /**
+   * Single-side trim: remove exactly one unused pad row/column from that
+   * side, leaving the other three edges where they are. Refuses (returns
+   * false) when the edge is in use or the board is one pad on that axis.
+   */
+  function trimSide(side: TrimSide): boolean {
+    const design = workspace.activeDesign
+    if (!design) return false
+    const b = design.board
+    if ((side === 'left' || side === 'right') && b.width <= 1) return false
+    if ((side === 'top' || side === 'bottom') && b.height <= 1) return false
+    const box = usedBounds(design)
+    if (box) {
+      const inUse =
+        side === 'left'
+          ? box.minX === b.originX
+          : side === 'right'
+            ? box.maxX === b.originX + b.width - 1
+            : side === 'top'
+              ? box.minY === b.originY
+              : box.maxY === b.originY + b.height - 1
+      if (inUse) return false
+    }
+    history.record(design)
+    if (side === 'left') {
+      b.originX += 1
+      b.width -= 1
+    } else if (side === 'right') {
+      b.width -= 1
+    } else if (side === 'top') {
+      b.originY += 1
+      b.height -= 1
+    } else {
+      b.height -= 1
+    }
+    return true
+  }
+
+  /**
+   * Resize counterpart of trimSide: add exactly one pad row/column to that
+   * side (the board's frame grows outward; every placed item keeps its
+   * absolute pad coordinates). The upper size bound is the toolbar's concern
+   * (it disables the button); this always succeeds when a design is open.
+   */
+  function growSide(side: TrimSide): boolean {
+    const design = workspace.activeDesign
+    if (!design) return false
+    const b = design.board
+    history.record(design)
+    if (side === 'left') {
+      b.originX -= 1
+      b.width += 1
+    } else if (side === 'right') {
+      b.width += 1
+    } else if (side === 'top') {
+      b.originY -= 1
+      b.height += 1
+    } else {
+      b.height += 1
+    }
+    return true
+  }
+
+  return { deletePinned, trimToFit, trimSide, growSide, usedBounds }
 }

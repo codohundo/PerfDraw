@@ -702,16 +702,30 @@ parts to find. Hovering a row rings that component's pins on both board panes th
 layer), and clicking a row pins/unpins the component — Ctrl/Cmd-click adds, Story 8.4 — so the
 row is also a Delete target and a multi-selection member, and Delete/undo work unchanged.
 
-**Story 9.6 — Board trimming** (not implemented)
+**Story 9.6 — Board trimming** (implemented)
 As a user, I want to trim an oversized board down to my design, so that the layout has no wasted
 margin. A "Shrink to fit" action shrinks the board until the design's bounding box — the leftmost,
 topmost, rightmost and bottommost used pad point (component pins, connection pins and wire
 endpoints) — sits flush with the board edges: leftmost in the first column, topmost in the first
 row, rightmost in the last column, bottommost in the last row; everything placed moves with the
 trim so the design keeps its shape. A second option trims the board from any single side (left,
-right, top or bottom) while the other three edges stay put; the look and interaction of that
-option are TBD. (Distinct from the Story 9.4 size inputs, which resize the board and leave
-out-of-bounds items alone.)
+right, top or bottom) while the other three edges stay put. (Distinct from the Story 9.4 size
+inputs, which resize the board and leave out-of-bounds items alone.)
+
+Implemented: the Settings section carries the controls under the board-size inputs, labelled
+"Resize": a 3×3 arrow diamond whose four edge cells are per-side pairs — the outward arrow adds
+one pad row/column to that side, the inward arrow removes one — plus a full-width "Shrink to
+fit" button. The former TBD is settled: a side remove takes exactly one unused pad row/column per
+press from that side (the board's origin/extent move; every placed item keeps its absolute pad
+coordinates), and it is refused — the arrow is disabled, with a tooltip saying why — when that
+edge's row/column carries a used pad or the board is one pad deep on that axis. Adding is always
+allowed short of the 250-pad sanity bound the size inputs share. "Shrink to fit" snaps all four
+edges to the design's bounding box of used pads (every placed pin, via `placedGeometry`, plus
+every wire endpoint — Manhattan corners lie on the endpoint box) and is disabled when nothing is
+placed or the board is already tight. Each successful resize records one history entry, so a
+single Ctrl+Z undoes it. Fix riding along: trimming exposed a latent drawing bug — the bottom
+pane's board-body rect used unmirrored coordinates, so after a left trim the green background sat
+offset right of the pads; it now draws in the pane's mirrored frame like everything else.
 
 ---
 

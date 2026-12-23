@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import CompList from './CompList.vue'
 import NetList from './NetList.vue'
+import { useDesignEdits } from '../composables/useDesignEdits'
 import { useHistoryStore } from '../stores/history'
 import { useUiStore } from '../stores/ui'
 import { useWorkspaceStore } from '../stores/workspace'
@@ -83,6 +84,47 @@ const MIN_BOARD = 1
 const MAX_BOARD = 250
 
 const board = computed(() => workspace.activeDesign?.board ?? null)
+
+// Story 9.6: board trimming lives with the board-size inputs.
+const edits = useDesignEdits()
+
+/**
+ * Which trims are currently possible — drives the buttons' disabled state, so
+ * a side trim is only offered while its edge pad row/column is unused and
+ * "Shrink to fit" only while the board is not already tight around the
+ * design's bounding box.
+ */
+const trimState = computed(() => {
+  const design = workspace.activeDesign
+  if (!design) {
+    return {
+      addLeft: false, addRight: false, addTop: false, addBottom: false,
+      left: false, right: false, top: false, bottom: false, fit: false,
+    }
+  }
+  const b = design.board
+  const box = edits.usedBounds(design)
+  return {
+    // Growing is always allowed short of the sanity bound (same cap the
+    // size inputs use); removing is refused on an edge in use.
+    addLeft: b.width < MAX_BOARD,
+    addRight: b.width < MAX_BOARD,
+    addTop: b.height < MAX_BOARD,
+    addBottom: b.height < MAX_BOARD,
+    left: b.width > 1 && (!box || box.minX > b.originX),
+    right: b.width > 1 && (!box || box.maxX < b.originX + b.width - 1),
+    top: b.height > 1 && (!box || box.minY > b.originY),
+    bottom: b.height > 1 && (!box || box.maxY < b.originY + b.height - 1),
+    fit:
+      !!box &&
+      !(
+        b.originX === box.minX &&
+        b.originY === box.minY &&
+        b.width === box.maxX - box.minX + 1 &&
+        b.height === box.maxY - box.minY + 1
+      ),
+  }
+})
 
 /** Which state button is lit — exactly one, at all times. */
 const litTool = computed<'select' | 'wire' | 'settings'>(() => {
@@ -305,6 +347,102 @@ function onShortcutChange(which: 'select' | 'wire' | 'delete' | 'rotate', event:
             />
           </div>
           <p class="hint">{{ inches(board.width) }} × {{ inches(board.height) }} · 0.1" pitch</p>
+
+          <!-- Story 9.6: resizing — per side, an outward arrow adds one pad
+               row/column to that side and an inward arrow removes one (only
+               while that edge is unused); "Shrink to fit" snaps all four
+               edges to the design's bounding box. Each press is one undo
+               entry. -->
+          <div class="group">
+            <span class="group-label">Resize</span>
+            <div class="resize-grid">
+              <span></span>
+              <div class="resize-pair">
+                <button
+                  class="opt resize-btn"
+                  :disabled="!trimState.addTop"
+                  title="Add one pad row to the top"
+                  @click="edits.growSide('top')"
+                >
+                  ▴
+                </button>
+                <button
+                  class="opt resize-btn"
+                  :disabled="!trimState.top"
+                  title="Remove one unused pad row from the top"
+                  @click="edits.trimSide('top')"
+                >
+                  ▾
+                </button>
+              </div>
+              <span></span>
+              <div class="resize-pair">
+                <button
+                  class="opt resize-btn"
+                  :disabled="!trimState.addLeft"
+                  title="Add one pad column to the left"
+                  @click="edits.growSide('left')"
+                >
+                  ◂
+                </button>
+                <button
+                  class="opt resize-btn"
+                  :disabled="!trimState.left"
+                  title="Remove one unused pad column from the left"
+                  @click="edits.trimSide('left')"
+                >
+                  ▸
+                </button>
+              </div>
+              <span></span>
+              <div class="resize-pair">
+                <button
+                  class="opt resize-btn"
+                  :disabled="!trimState.right"
+                  title="Remove one unused pad column from the right"
+                  @click="edits.trimSide('right')"
+                >
+                  ◂
+                </button>
+                <button
+                  class="opt resize-btn"
+                  :disabled="!trimState.addRight"
+                  title="Add one pad column to the right"
+                  @click="edits.growSide('right')"
+                >
+                  ▸
+                </button>
+              </div>
+              <span></span>
+              <div class="resize-pair">
+                <button
+                  class="opt resize-btn"
+                  :disabled="!trimState.addBottom"
+                  title="Add one pad row to the bottom"
+                  @click="edits.growSide('bottom')"
+                >
+                  ▾
+                </button>
+                <button
+                  class="opt resize-btn"
+                  :disabled="!trimState.bottom"
+                  title="Remove one unused pad row from the bottom"
+                  @click="edits.trimSide('bottom')"
+                >
+                  ▴
+                </button>
+              </div>
+              <span></span>
+            </div>
+            <button
+              class="opt trim-fit"
+              :disabled="!trimState.fit"
+              title="Shrink the board until the design sits flush with all four edges"
+              @click="edits.trimToFit()"
+            >
+              Shrink to fit
+            </button>
+          </div>
         </template>
 
         <div class="group">
@@ -421,6 +559,40 @@ function onShortcutChange(which: 'select' | 'wire' | 'delete' | 'rotate', event:
 .opt.on {
   background: rgba(120, 150, 255, 0.35);
   color: #fff;
+}
+
+/* Story 9.6: the resize arrows sit in a 3×3 diamond as per-side pairs —
+   outward arrow adds a pad, inward arrow removes one. Small and compact. */
+.resize-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 3px;
+}
+
+.resize-pair {
+  display: flex;
+  gap: 2px;
+}
+
+.resize-btn {
+  flex: 1;
+  padding: 2px 0;
+  font-size: 9px;
+  line-height: 1.2;
+}
+
+.trim-fit {
+  width: 100%;
+  margin-top: 4px;
+}
+
+.opt:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.opt:disabled:hover {
+  background: none;
 }
 
 .swatches {
