@@ -3,6 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- Relative on purpose: the app must work from plain static files and
+         any subpath (DesignDoc Technical Notes). Vite serves public/ at the
+         root in dev and copies it into dist/ for the container. -->
+    <link rel="icon" type="image/x-icon" href="favicon.ico" />
     <title>PerfDraw</title>
   </head>
   <body>
