@@ -914,6 +914,27 @@ tombstoned part (saving is an explicit act).
 - Lock the board size: a user-facing option to freeze the board's current dimensions so placement
   no longer auto-expands it (pins placed off the edge would be rejected or clamped instead). Pairs
   naturally with the explicit board-size settings in Story 9.4.
+- Configurable label orientation/placement in the component editor — the author of a part picks
+  where (and which way up) the reference designator and part name sit on the body, instead of
+  every part inheriting the fixed top/bottom-edge anchoring of Story 9.7.
+- More default components — grow the bundled library beyond the current samples (common ICs,
+  transistors, passive values, connectors) so a fresh install can draw real designs immediately.
+- Show the board's physical size — the pad count is known and the pitch is fixed at 0.1", but the
+  design never states its real-world dimensions; surface them (e.g. in the board label or settings)
+  alongside the inch read-out of Story 9.4.
+- Configurable units — pad pitch is hard-wired at 0.1" throughout the geometry; making the unit a
+  setting (pitch, plus display units like mm) would open the door to other grid families.
+- Configurable board pitch — the generalization of the above: per-board pitch rather than a global
+  constant, so a design can state what grid it uses.
+- Board templates (e.g. breadboard) — predefined pad layouts beyond the plain perfboard rectangle:
+  breadboard rails and tie points, stripboard breaks, custom footprints. Templates would supply the
+  pad grid (and possibly occupancy rules) a design starts from, instead of every board being a
+  blank 0.1" rectangle.
+- Multi-board design — a design currently owns exactly one board; a project should be able to hold
+  several boards (e.g. a main board plus a daughter board), each with its own pane/tab.
+- Wire board to board — off-board connections between boards of one design: named harness/cable
+  endpoints on each board that join into nets spanning the boards, so a wire leaving board A can be
+  tracked to its mate on board B. Natural partner of multi-board design.
 - Multiple library folders / custom user libraries — v1 uses a single library folder.
 - Net labels drawn directly on the board (naming happens in the net list panel, Story 7.3).
 - Backend persistence / multi-user collaboration.
