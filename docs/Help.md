@@ -1,0 +1,210 @@
+# PerfDraw Help
+
+A feature-by-feature guide to using PerfDraw. For the underlying specification, see
+[DesignDoc.md](DesignDoc.md); for setup and installation, see the [README](../README.md).
+
+## Contents
+
+1. [The workspace](#the-workspace)
+2. [The board](#the-board)
+3. [The component library](#the-component-library)
+4. [The component editor](#the-component-editor)
+5. [Placing components](#placing-components)
+6. [Drawing wires](#drawing-wires)
+7. [Nets and the net list](#nets-and-the-net-list)
+8. [Selecting, highlighting and deleting](#selecting-highlighting-and-deleting)
+9. [Moving components and editing wires](#moving-components-and-editing-wires)
+10. [The toolbar](#the-toolbar)
+11. [Settings](#settings)
+12. [Saving and sharing](#saving-and-sharing)
+13. [Keyboard and mouse reference](#keyboard-and-mouse-reference)
+
+---
+
+## The workspace
+
+PerfDraw opens as a tab-based workspace: every tab is an independent **design** with its own
+board, wires and undo history.
+
+- **File → New design** opens a new tab.
+- Tabs close with the ✕ on the tab; closing a tab discards its undo history.
+- The workspace (all open tabs) auto-saves to the browser's local storage continuously, so
+  closing the tab or the browser never loses work.
+
+## The board
+
+The workspace shows the board as two panes stacked vertically: the **top side** and the
+**bottom side** of the same physical perfboard.
+
+- The grid is a standard 0.1" perfboard pitch; the default board is 27 × 36 pads and grows
+  automatically when a component would hang off an edge.
+- The bottom pane is a mirror of the top — it shows how the board looks from underneath, with
+  components on the opposite side drawn as faded see-through footprints.
+- **Zoom:** mouse wheel, anchored at the cursor.
+- **Pan:** right-drag. Panning is synchronized between the panes (the bottom pane moves the
+  opposite way on screen, staying on the same physical spot).
+
+## The component library
+
+The **Part menus** in the top bar are generated from the component library: one menu per
+category, nested categories become submenus. Hovering a menu entry shows the part's description
+and category.
+
+- **Placing:** pick a part from a menu and it attaches to the cursor (see
+  [Placing components](#placing-components)).
+- **File → Import library…** merges a library JSON file into your library. Rules: identical
+  parts are skipped, same-GUID parts are overwritten, new parts are added. The result dialog
+  reports added / updated / skipped / rejected counts; parts missing the mandatory **part name**
+  are rejected and listed by GUID in their own section.
+- **File → Export library…** downloads the whole library (including deleted parts) as
+  `perfdraw-library.json`.
+- **File → Manage library…** lists every part with its category and pin count. **Delete**
+  tombstones a part: it leaves the menus, but placed instances keep working (marked "deleted"
+  in the component list). Re-importing the part active brings it back. **Edit** opens the part
+  in the component editor.
+
+## The component editor
+
+**File → New component…** opens the editor: a grid canvas plus a properties frame.
+
+- **Pin tool:** click the grid to place pins; each new pin gets the next free positive number.
+  Click a pin to select it and give it a **name** (e.g. VCC) and see its coordinates. Drag a
+  selected pin to move it; Delete removes it.
+- **Outline tool:** click to add body-outline vertices (three or more, or none at all). Drag a
+  vertex to move it; Delete removes it.
+- **Properties:**
+  - **Part Name** *(required — marked with a red \***) — e.g. `74HC00`. A part cannot be saved
+    without it.
+  - **Part Number** — the manufacturer/ordering number, e.g. `SN74HC00N`. Optional.
+  - **Part Source** — where the part comes from, e.g. `Digi-Key`. Optional.
+  - **Category** — a ` / `-separated path (`ICs / DIP-14`); pick from the suggestion list or
+    type a new path. Empty means "(Uncategorized)".
+  - **Ref prefix** — override for the instance designator prefix (empty = inferred from the
+    name/category, e.g. U for ICs).
+- **Save to library** validates everything and writes the part immediately — it appears in the
+  Part menus and is placeable at once. Cancel/Escape discard the draft.
+
+## Placing components
+
+- Pick a part from a Part menu: a ghost follows the cursor on both panes, anchored so its
+  **lowest-numbered pin lands on the pad under the cursor**.
+- **Shift+wheel** (or the rotate key) rotates the ghost a quarter-turn before placing.
+- Click to place. Placement is **sticky** — the part stays on the cursor for placing copies in
+  a row; pick another part or press **Escape** to stop.
+- **One hole, one lead:** a placement is refused if any of its pins would land on a pad that
+  already carries a pin (from any component, either side). The click simply does nothing.
+- Every instance gets a **reference designator** (U0, R1, C2, …) — the next free number for the
+  part's prefix — shown above the component.
+- Every instance also gets its own **name** (below the component you see the library *part*
+  name), defaulting to the part name. Rename it in the component list (see
+  [The toolbar](#the-toolbar)).
+
+## Drawing wires
+
+Switch to the **Wire** tool (toolbar button or the wire shortcut key) and:
+
+- **Click a pad** to start a wire; the next click commits it and starts the next segment, so a
+  run of clicks draws a connected path. **Escape** ends the chain (committed segments stay).
+- **Routing:** Straight or Manhattan (right angles) — chosen in the Wire tool's settings. While
+  drawing, **Shift+wheel** flips which Manhattan leg comes first.
+- **Left-click a wire end** to solder it to a pad: the joint gets a real connection pin with a
+  reference designator (TP0, TP1, …), exactly like a placed part's pin.
+- **Right-click** a pad to place a **via** — a free corner that bends the wire without
+  connecting to anything.
+- **Click mid-span** on an existing wire to tap into it: the wire splits and the new segment
+  solders to the pad you clicked.
+- Wire **size** and **colour** are tool settings (see below); **Ctrl+wheel** steps through the
+  colour palette while the wire tool is active.
+- Wires belong to one side of the board; on the other pane they draw faded.
+
+## Nets and the net list
+
+Nets are tracked automatically: every pad connected by wire (through component pins and joint
+pins) is one electrical net.
+
+- The **net list** (bottom strip, under the component list) shows every net with its pads.
+- **Name a net** by typing into its row; names export with the net list.
+- **Filter** the list from its filter box.
+- **Hover a row** to highlight that net on both board panes; click a row to keep the highlight.
+- **File → Export net list…** downloads the active design's net list as plain text.
+- Unrouted soldered ends show as red X marks in the net list.
+
+## Selecting, highlighting and deleting
+
+The **Select** tool turns board items into targets:
+
+- **Hover** a wire or pad to highlight its whole net — or, with the "Shift to highlight"
+  setting, just the segment under the cursor; holding Shift flips either way.
+- **Click** a wire, component, or net-list row to **pin** its highlight (it stays lit after the
+  mouse moves away). **Ctrl/Cmd-click** adds to or removes from the selection.
+- **Delete** removes everything pinned: a wire (with its via corners), a component (from both
+  sides, with its pins), or a net. Undo brings it all back in one step.
+- Clicking empty board clears the selection; Escape also returns to Select mode.
+
+## Moving components and editing wires
+
+In Select mode:
+
+- **Drag a component** to move it. Wires soldered to its pins follow the pins to their new pads;
+  bare joints, via tips and mid-span passes keep their drawn path. The drop is refused if any of
+  the moved component's pins would land on another component's pin.
+- **Rotate mid-drag:** press the rotate key or **Shift+wheel** while dragging — the component
+  spins a quarter-turn around the point you're holding, which stays under the cursor. Escape
+  restores position *and* rotation; one Ctrl+Z undoes the whole move including rotations.
+- **Drag a wire's corners or ends** (the small grab nodes that appear on pin-less corners) to
+  re-route it onto new pads. Changing routing/bend in the pinned-wire settings redraws it.
+
+## The toolbar
+
+The left toolbar has three exclusive modes plus two always-visible lists:
+
+- **Select** — pick items to pin their highlight (no settings of its own).
+- **Wire** — wire tool settings: routing (Straight/Manhattan, plus bend order for Manhattan),
+  size (Tiny→Large) and colour swatches.
+- **Settings** — see [below](#settings).
+- **Component list** — one row per placed component: reference designator, **instance name**
+  and pin count, sorted by reference. Hovering a row rings the component's pins on both panes;
+  clicking pins it. **Click the name** to rename the instance inline — every keystroke saves
+  immediately, Enter or a click away finishes, Escape reverts.
+- **Net list** — see [Nets](#nets-and-the-net-list).
+
+## Settings
+
+The Settings mode carries:
+
+- **Board size** — width/height in pads (1–250 per side) with an inch read-out.
+- **Resize** — per-side arrows add/remove one unused pad row/column, plus **Shrink to fit**,
+  which trims the board flush around the design.
+- **Appearance** — "Shift to highlight" (hover scope flip).
+- **Labels** — a checkbox for each on-board label field: **Reference designators** (top edge),
+  **Part names** (bottom edge), **Pin numbers**, **Pin names** (beside the numbers). All on by
+  default; toggling redraws both panes instantly.
+- **Shortcuts** — rebind the Select / Wire / Delete / Rotate keys to any single character.
+
+All settings persist across sessions.
+
+## Saving and sharing
+
+- **Auto-save:** the workspace persists to the browser continuously — no manual save needed to
+  keep your work.
+- **File → Save layout…** downloads all open designs as `perfdraw-layout.json`.
+- **File → Open layout…** replaces the workspace with a layout file (with confirmation).
+- **File → Export net list…** downloads the active design's net list as text.
+- Library persistence is separate: exported library files (or imports) carry your library
+  edits; your browser also keeps library changes locally between sessions.
+
+## Keyboard and mouse reference
+
+| Input | Action |
+| --- | --- |
+| `S` / `W` / `D` / `R` | Select tool / Wire tool / Delete selection / Rotate-flip (defaults; rebindable) |
+| `Ctrl/Cmd+Z` | Undo |
+| `Ctrl/Cmd+Shift+Z`, `Ctrl/Cmd+Y` | Redo |
+| `Escape` | Cancel placement/wire chain; leave wire mode; close dialogs; restore a mid-drag move |
+| `Delete` | Delete the pinned selection |
+| Mouse wheel | Zoom (anchored at the cursor) |
+| `Shift` + wheel | Rotate pending/dragged component; flip Manhattan bend order while drawing; rotate ghost before placing |
+| `Ctrl` + wheel | Step the wire colour palette (wire tool) |
+| Right-drag | Pan (synchronized, mirrored between panes) |
+| Right-click | Via (free corner) while drawing |
+| `Ctrl/Cmd`-click | Add to the selection |
