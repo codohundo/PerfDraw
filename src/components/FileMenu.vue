@@ -2,14 +2,18 @@
 import { ref, watch } from 'vue'
 import { useUiStore } from '../stores/ui'
 import { useWorkspaceStore } from '../stores/workspace'
+import { useLibraryStore } from '../stores/library'
 import { useDesignNets } from '../composables/useDesignNets'
 import { netListText } from '../model/nets'
 
 const workspace = useWorkspaceStore()
 const ui = useUiStore()
+const library = useLibraryStore()
 const { rows } = useDesignNets()
 const open = ref(false)
 const fileInput = ref<HTMLInputElement | null>(null)
+/** Story 4.4: separate picker for library imports. */
+const libraryInput = ref<HTMLInputElement | null>(null)
 
 // A different top-level menu opening closes this one (and vice versa).
 watch(
@@ -56,6 +60,49 @@ function pickFile(): void {
   close()
 }
 
+/** Story 4.3: download the whole library — tombstones included. */
+function exportLibrary(): void {
+  const blob = new Blob([`${JSON.stringify(library.exportLibrary(), null, 2)}\n`], {
+    type: 'application/json',
+  })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = 'perfdraw-library.json'
+  link.click()
+  URL.revokeObjectURL(url)
+  close()
+}
+
+function pickLibraryFile(): void {
+  libraryInput.value?.click()
+  close()
+}
+
+/** Story 4.4: merge a library file into the current library, latest-wins. */
+async function onLibraryChosen(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file) return
+  const text = await file.text()
+  try {
+    const r = library.importLibrary(text)
+    const parts: string[] = []
+    if (r.added > 0) parts.push(`${r.added} added`)
+    if (r.updated > 0) parts.push(`${r.updated} updated`)
+    if (r.skipped > 0) parts.push(`${r.skipped} already identical`)
+    if (r.invalid > 0) parts.push(`${r.invalid} invalid (rejected)`)
+    window.alert(
+      parts.length > 0
+        ? `Library import: ${parts.join(', ')}.`
+        : 'Library import: nothing to do — the file matches the library.',
+    )
+  } catch (err) {
+    window.alert(err instanceof Error ? err.message : 'Could not import that file.')
+  }
+  input.value = ''
+}
+
 async function onFileChosen(event: Event): Promise<void> {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
@@ -92,6 +139,8 @@ async function onFileChosen(event: Event): Promise<void> {
         <button role="menuitem" :disabled="!workspace.activeDesign" @click="exportNetList">
           Export net list…
         </button>
+        <button role="menuitem" @click="exportLibrary">Export library…</button>
+        <button role="menuitem" @click="pickLibraryFile">Import library…</button>
       </div>
     </template>
 
@@ -101,6 +150,13 @@ async function onFileChosen(event: Event): Promise<void> {
       accept=".json,application/json"
       hidden
       @change="onFileChosen"
+    />
+    <input
+      ref="libraryInput"
+      type="file"
+      accept=".json,application/json"
+      hidden
+      @change="onLibraryChosen"
     />
   </div>
 </template>

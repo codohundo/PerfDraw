@@ -4,7 +4,45 @@ import {
   normalizeComponent,
   type LibraryComponent,
   type LibraryFile,
+  type LibraryFileComponent,
 } from '../model/component'
+
+/**
+ * Stories 4.3/4.4: library export/import. The bundled files are read-only
+ * release content, so anything the user imports (or deletes — Story 4.5) is
+ * kept as a per-GUID override in localStorage and re-applied on top of the
+ * bundle at every load: the most recently imported definition always wins,
+ * including deleted/active status, so deletions and resurrections survive
+ * reloads and propagate between library copies.
+ */
+const OVERRIDES_KEY = 'perfdraw:library-overrides'
+
+type Overrides = Record<string, LibraryComponent>
+
+function loadOverrides(): Overrides {
+  try {
+    const raw = localStorage.getItem(OVERRIDES_KEY)
+    if (!raw) return {}
+    const parsed: unknown = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+    const out: Overrides = {}
+    for (const [guid, value] of Object.entries(parsed as Record<string, unknown>)) {
+      const comp = normalizeComponent(value as LibraryFileComponent)
+      if (comp && comp.guid === guid) out[guid] = comp
+    }
+    return out
+  } catch {
+    return {}
+  }
+}
+
+function saveOverrides(overrides: Overrides): void {
+  try {
+    localStorage.setItem(OVERRIDES_KEY, JSON.stringify(overrides))
+  } catch {
+    // Storage unavailable — the import just won't survive a reload.
+  }
+}
 
 /** One node of the dynamically generated top menu tree (Story 4.2). */
 export interface MenuNode {
@@ -43,6 +81,11 @@ export const useLibraryStore = defineStore('library', {
     loaded: false,
     /** Component picked from the menu, awaiting placement (Story 5.3). */
     pendingGuid: null as string | null,
+    /**
+     * Stories 4.3–4.5: user-owned definitions keyed by GUID, applied over
+     * the bundled files at every load (Story 4.4's latest-wins rule).
+     */
+    overrides: loadOverrides() as Overrides,
   }),
 
   getters: {
@@ -69,12 +112,71 @@ export const useLibraryStore = defineStore('library', {
           if (comp) byGuid.set(comp.guid, comp)
         }
       }
+      // Imported definitions (and tombstones) win over the bundle — Story
+      // 4.4's latest-wins rule, reapplied on every load.
+      for (const comp of Object.values(this.overrides)) byGuid.set(comp.guid, comp)
       this.components = [...byGuid.values()]
       this.loaded = true
     },
 
     setPending(guid: string | null): void {
       this.pendingGuid = guid
+    },
+
+    /**
+     * Story 4.3: the whole library as one JSON document — every component
+     * including tombstones, so a deletion survives export/import cycles and
+     * hides the part on other machines' toolbars.
+     */
+    exportLibrary(): LibraryFile {
+      return { components: this.components.map((c) => ({ ...c })) }
+    },
+
+    /**
+     * Story 4.4: merge a library JSON file into the current library —
+     * identical parts (same GUID, same definition) are skipped, different
+     * definitions overwrite, unknown GUIDs are added, and deleted/active
+     * status resolves latest-wins. Every imported component becomes an
+     * override, so the merged state survives reloads. Components that fail
+     * validation (Story 4.1's rules) are rejected with a console warning
+     * (inside normalizeComponent) and counted as invalid. Throws on a
+     * malformed file; the caller reports.
+     */
+    importLibrary(text: string): { added: number; updated: number; skipped: number; invalid: number } {
+      const parsed = JSON.parse(text) as LibraryFile
+      if (!parsed || !Array.isArray(parsed.components)) {
+        throw new Error('That file is not a PerfDraw library (no components list).')
+      }
+      const result = { added: 0, updated: 0, skipped: 0, invalid: 0 }
+      const next = [...this.components]
+      const byGuid = new Map(next.map((c) => [c.guid, c] as const))
+      for (const raw of parsed.components) {
+        const comp = normalizeComponent(raw)
+        if (!comp) {
+          result.invalid += 1
+          continue
+        }
+        const existing = byGuid.get(comp.guid)
+        if (existing && JSON.stringify(existing) === JSON.stringify(comp)) {
+          // Same GUID, same definition — nothing to do.
+          result.skipped += 1
+          continue
+        }
+        if (existing) {
+          next[next.indexOf(existing)] = comp
+          result.updated += 1
+        } else {
+          next.push(comp)
+          result.added += 1
+        }
+        byGuid.set(comp.guid, comp)
+        // Latest-wins: the imported definition (deleted or not) is the
+        // library's truth for that GUID from now on.
+        this.overrides[comp.guid] = comp
+      }
+      this.components = next
+      saveOverrides(this.overrides)
+      return result
     },
   },
 })

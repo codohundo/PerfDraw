@@ -230,12 +230,17 @@ Picking a component from a menu starts placement of that component. When I hover
 in the menu, a tooltip shows its description and category, so similarly named parts can be told
 apart before picking.
 
-**Story 4.3 — Export library** (not implemented)
+**Story 4.3 — Export library** (implemented)
 As a user, I want to export the component library as a JSON download, so that I can back it up,
 share it, or move it between machines. Deleted components (see Story 4.5) are included in the
 export marked as deleted.
 
-**Story 4.4 — Import library (merge)** (not implemented)
+Implemented: File → "Export library…" downloads `perfdraw-library.json` — the whole library as a
+single library document, every component included with its tombstone flag (`deleted: true` for
+deleted parts), so a deletion survives export/import cycles and hides the part on other
+machines' toolbars. The file is the same format import accepts (Story 4.4), pretty-printed.
+
+**Story 4.4 — Import library (merge)** (implemented)
 As a user, I want to import a library JSON file and merge it into the current library with the
 following rules, so that imports are safe and predictable:
 - identical parts (same GUID, same definition) are skipped;
@@ -245,6 +250,17 @@ following rules, so that imports are safe and predictable:
   is marked deleted locally (hidden from the toolbar), and a later import containing the same
   GUID as active brings it back — so the most recently imported state always wins, and deletions
   and resurrections propagate between library copies.
+
+Implemented: File → "Import library…" picks a JSON file, validates every component under the
+Story 4.1 rules (bad pin numbers etc. are rejected with a console warning and counted, never
+reaching the board), and merges per the rules above — identity is the normalized definition, so
+"identical" means byte-equal after normalization. Every imported component is recorded as a
+per-GUID override in localStorage (`perfdraw:library-overrides`) and re-applied over the bundled
+files on every load, which is what makes latest-wins real: an imported deletion hides the part
+from the menus and survives reloads, and a later import carrying the same GUID active brings it
+back. A malformed file is refused with a message and changes nothing (the merge builds the next
+list in one pass and writes storage once at the end); a summary alert reports added / updated /
+already-identical / invalid counts.
 
 **Story 4.5 — Delete a component from the library** (not implemented)
 As a user, I want to delete a component from the library, so that I can clean up parts I no
