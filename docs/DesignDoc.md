@@ -632,7 +632,10 @@ the wiring: every wire end soldered to one of the moved pins follows that pin to
 while the other end stays put, redrawing as a single straight segment (bend order and any
 explicit bend point dropped); bare joints, wiring-tool pins, via tips and mid-span passes keep
 their drawn path. Nets follow automatically, since pins are physical and read from the placed
-instances.
+instances. Mid-move the component can be rotated a quarter-turn with the rotate key (Story 1.3,
+default R) or Shift+wheel — it spins around the point being held, so that point stays under the
+cursor; the rotation is part of the same undo entry, and Escape restores the original rotation
+along with the original position. The drop legality check runs against the rotated pins.
 
 **Story 8.8 — Editing wire geometry** (implemented)
 As a user, I want to grab a drawn wire's corners and ends and drag them to new pads, and to change

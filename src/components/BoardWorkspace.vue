@@ -203,10 +203,12 @@ function onKey(event: KeyboardEvent): void {
     return
   }
   if (k === ui.shortcuts.rotate) {
-    // In-action modifier: rotate the pending component, or — while drawing a
-    // wire — flip which Manhattan leg comes first (the same acts as
-    // Shift+wheel).
-    if (library.pendingComponent) {
+    // In-action modifier: rotate the dragged component around the held
+    // point, rotate the pending component, or — while drawing a wire — flip
+    // which Manhattan leg comes first (the same acts as Shift+wheel).
+    if (compDrag) {
+      rotateCompDrag(1)
+    } else if (library.pendingComponent) {
       ghostRot.value = ((ghostRot.value + 1) % 4) as Rotation
     } else if (wireFrom.value) {
       manhattanBend.value = manhattanBend.value === 'hv' ? 'vh' : 'hv'
@@ -717,6 +719,12 @@ function onWheel(side: 'top' | 'bottom', event: WheelEvent): void {
     return
   }
 
+  // Rotating a component mid-move spins it around the held point. Plain
+  // wheel is still zoom.
+  if (compDrag && event.shiftKey) {
+    rotateCompDrag(event.deltaY < 0 ? 1 : 3)
+    return
+  }
   // Story 5.3: Shift+wheel rotates the ghost component. Plain wheel is
   // always zoom, even while a component is on the cursor.
   if (library.pendingComponent && event.shiftKey) {
@@ -966,8 +974,8 @@ function cancelNodeDrag(): void {
 
 interface CompDrag {
   id: string
-  /** The component's origin when the press started, for Escape to restore. */
-  orig: { x: number; y: number }
+  /** The component's origin and rotation when the press started, for Escape. */
+  orig: { x: number; y: number; rotation: Rotation }
   /** Offset from the grabbed pad to the component origin, in pads. */
   offX: number
   offY: number
@@ -976,6 +984,8 @@ interface CompDrag {
   recorded: boolean
   startX: number
   startY: number
+  /** The physical board point last under the cursor, for mid-drag rotation. */
+  lastSpot: { x: number; y: number }
 }
 
 let compDrag: CompDrag | null = null
@@ -988,13 +998,14 @@ function onCompDrag(id: string, event: MouseEvent): void {
   const spot = pointFromEvent(side, event)
   compDrag = {
     id,
-    orig: { x: placed.x, y: placed.y },
+    orig: { x: placed.x, y: placed.y, rotation: placed.rotation },
     offX: spot.x - placed.x,
     offY: spot.y - placed.y,
     moved: false,
     recorded: false,
     startX: event.clientX,
     startY: event.clientY,
+    lastSpot: { x: spot.x, y: spot.y },
   }
   window.addEventListener('mousemove', onCompDragMove)
   window.addEventListener('mouseup', onCompDragUp)
@@ -1027,8 +1038,41 @@ function onCompDragMove(event: MouseEvent): void {
     cd.recorded = true
   }
   const spot = pointFromEvent(side, event)
+  cd.lastSpot = { x: spot.x, y: spot.y }
   placed.x = spot.x - cd.offX
   placed.y = spot.y - cd.offY
+}
+
+/**
+ * Rotate the dragged component a quarter-turn (dir +1 forward, +3 back)
+ * around the point being held: the component turns, and the grab offset
+ * turns with it, so the same board point stays under the cursor and the
+ * component keeps following the mouse from there.
+ */
+function rotateCompDrag(dir: 1 | 3): void {
+  const cd = compDrag
+  if (!cd) return
+  const design = workspace.activeDesign
+  const placed = design?.board.components.find((c) => c.id === cd.id)
+  if (!design || !placed) return
+  // Story 2.2: one snapshot before the drag's first mutation — whether that
+  // was the first movement or the first rotation.
+  if (!cd.recorded) {
+    history.record(design)
+    cd.recorded = true
+  }
+  placed.rotation = ((((placed.rotation + dir) % 4) + 4) % 4) as Rotation
+  const offX = cd.offX
+  const offY = cd.offY
+  if (dir === 1) {
+    cd.offX = -offY
+    cd.offY = offX
+  } else {
+    cd.offX = offY
+    cd.offY = -offX
+  }
+  placed.x = cd.lastSpot.x - cd.offX
+  placed.y = cd.lastSpot.y - cd.offY
 }
 
 function onCompDragUp(event: MouseEvent): void {
@@ -1059,7 +1103,7 @@ function onCompDragUp(event: MouseEvent): void {
     for (const p of placedGeometry(part, other).pins) otherPinPads.add(`${p.x},${p.y}`)
   }
   const ownPinPads = new Set<string>()
-  for (const p of placedGeometry(libComp, { ...placed, x: cd.orig.x, y: cd.orig.y }).pins) {
+  for (const p of placedGeometry(libComp, { ...placed, x: cd.orig.x, y: cd.orig.y, rotation: cd.orig.rotation }).pins) {
     ownPinPads.add(`${p.x},${p.y}`)
   }
   if (moveBlocked(placedGeometry(libComp, placed).pins, otherPinPads, ownPinPads)) return
@@ -1079,7 +1123,12 @@ function commitCompDrag(cd: CompDrag, placed: PlacedComponent): void {
     ? library.components.find((c) => c.guid === placed.guid)
     : undefined
   if (!design || !libComp) return
-  const before = placedGeometry(libComp, { ...placed, x: cd.orig.x, y: cd.orig.y }).pins
+  const before = placedGeometry(libComp, {
+    ...placed,
+    x: cd.orig.x,
+    y: cd.orig.y,
+    rotation: cd.orig.rotation,
+  }).pins
   const after = placedGeometry(libComp, placed).pins
   const remap = new Map<string, { x: number; y: number }>()
   for (let i = 0; i < before.length; i++) {
@@ -1099,6 +1148,7 @@ function cancelCompDrag(): void {
   if (!placed) return
   placed.x = cd.orig.x
   placed.y = cd.orig.y
+  placed.rotation = cd.orig.rotation
 }
 
 onBeforeUnmount(() => {
