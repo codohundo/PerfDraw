@@ -208,6 +208,21 @@ export const useUiStore = defineStore('ui', () => {
     shiftHeld.value = held
   }
 
+  // Epic 11: how the board is shown. 'both' is the classic side-by-side pair
+  // of panes (top and bottom); 'single' shows one pane at a time under the
+  // Top/Bottom tabs, which `singleSide` picks. Session-only view state, like
+  // the toolbar panel and the hover state — the design itself is unaffected.
+  const boardView = ref<'both' | 'single'>('both')
+  const singleSide = ref<'top' | 'bottom'>('top')
+
+  function setBoardView(v: 'both' | 'single'): void {
+    boardView.value = v
+  }
+
+  function setSingleSide(s: 'top' | 'bottom'): void {
+    singleSide.value = s
+  }
+
   // Epic 8, Story 8.3: the pinned selection — kept highlighted after the
   // mouse moves away. Clicking another item swaps it; clicking empty space
   // clears it. Story 8.4: the selection is a LIST — Ctrl/Cmd-click adds or
@@ -352,6 +367,10 @@ export const useUiStore = defineStore('ui', () => {
     setHoverComponentId,
     shiftHeld,
     setShiftHeld,
+    boardView,
+    setBoardView,
+    singleSide,
+    setSingleSide,
     pinned,
     setPinned,
     togglePinned,

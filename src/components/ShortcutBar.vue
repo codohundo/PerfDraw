@@ -23,6 +23,8 @@ const items = computed(() => [
   { keys: 'Shift+hover', label: 'Highlight scope' },
   { keys: 'Ctrl+Z / Ctrl+Y', label: 'Undo / redo' },
   { keys: 'Ctrl+click', label: 'Add to selection' },
+  { keys: 'Ctrl+S / Ctrl+B', label: 'Single / both sides' },
+  { keys: 'Ctrl+1 / Ctrl+2', label: 'Top / bottom tab' },
 ])
 </script>
 

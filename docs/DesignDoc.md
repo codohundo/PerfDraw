@@ -923,6 +923,30 @@ the board; they are annotations, not silkscreen). The board renderer and
 the editor preview resolve placement through one shared helper, so the preview is what the board
 draws. The Settings label checkboxes (Story 9.7) still gate whether pin labels draw at all.
 
+### Epic 11 — Board Views
+
+**Story 11.1 — Single-side view** (implemented)
+As a user, I want to look at one board side at a time full-width, so that dense boards get more
+room per pane when I'm working on one side.
+
+Implemented: a toggle button at the right of the top menu bar switches between the two views. In
+the classic view (both panes side by side) the button reads **Single**; clicking it switches to
+the single-side view and the button becomes **Both**, which switches back. Single view shows one
+pane under a nested **Top / Bottom** tab pair (the tabs sit above the pane; the hidden pane stays
+mounted, so each side keeps its own zoom/pan state across switches). View mode is session-only UI
+state, like the toolbar panel — the design is untouched. The shortcut bar lists the new keys.
+
+**Story 11.2 — Board-view shortcuts** (implemented)
+As a user, I want keyboard shortcuts for the board views, so that switching sides doesn't need
+the mouse.
+
+Implemented (board workspace key handler, Ctrl on Windows/Linux and Cmd on macOS):
+**Ctrl+S** switches to single-side view, **Ctrl+B** back to both-sides view, and in single view
+**Ctrl+1** / **Ctrl+2** select the Top / Bottom tab. The handlers `preventDefault()` so the
+browser's own save dialog / tab-switch doesn't fire alongside, and they stay out of text fields
+and component/wire drags, like the undo shortcuts. (One caveat: some browsers reserve Ctrl+1/2
+for their own tab-switching and may not yield them to the page.)
+
 ---
 
 ## Technical Notes

@@ -44,6 +44,15 @@ The workspace shows the board as two panes stacked vertically: the **top side** 
 - **Pan:** right-drag. Panning is synchronized between the panes (the bottom pane moves the
   opposite way on screen, staying on the same physical spot).
 
+### One side or both
+
+The **Single / Both** button at the right of the menu bar switches views. The default shows both
+panes side by side, and the button reads **Single**; clicking it switches to a single-side view —
+one full-width pane under **Top / Bottom** tabs — and the button becomes **Both** to switch back.
+Each side keeps its own zoom and pan while you switch. Shortcuts: **Ctrl+S** (single), **Ctrl+B**
+(both), and in single view **Ctrl+1 / Ctrl+2** jump to the Top / Bottom tab (Cmd instead of Ctrl
+on macOS).
+
 ## The component library
 
 The **Part menus** in the top bar are generated from the component library: one menu per
@@ -208,6 +217,9 @@ All settings persist across sessions.
 | `S` / `W` / `D` / `R` | Select tool / Wire tool / Delete selection / Rotate-flip (defaults; rebindable) |
 | `Ctrl/Cmd+Z` | Undo |
 | `Ctrl/Cmd+Shift+Z`, `Ctrl/Cmd+Y` | Redo |
+| `Ctrl/Cmd+S` | Board: single-side view |
+| `Ctrl/Cmd+B` | Board: both-sides view |
+| `Ctrl/Cmd+1` / `Ctrl/Cmd+2` | Board: Top / Bottom tab (single-side view) |
 | `Escape` | Cancel placement/wire chain; leave wire mode; close dialogs; restore a mid-drag move |
 | `Delete` | Delete the pinned selection |
 | Mouse wheel | Zoom (anchored at the cursor) |

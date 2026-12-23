@@ -112,6 +112,15 @@ function measure(): void {
   }
 }
 
+/**
+ * Epic 11: in single-side view only the chosen pane shows; both-side view
+ * shows the pair. The hidden pane stays mounted (v-show), so its zoom/pan
+ * state and measured size survive the switch.
+ */
+function paneVisible(side: 'top' | 'bottom'): boolean {
+  return ui.boardView === 'both' || ui.singleSide === side
+}
+
 onMounted(() => {
   measure()
   window.addEventListener('resize', measure)
@@ -159,6 +168,32 @@ function onKey(event: KeyboardEvent): void {
       event.preventDefault()
       stepHistory('redo')
       return
+    }
+    // Epic 11: board-view shortcuts — Ctrl/Cmd+S switches to the
+    // single-side view, Ctrl/Cmd+B back to the side-by-side pair, and in
+    // single view Ctrl/Cmd+1/2 picks the Top/Bottom tab. preventDefault
+    // keeps the browser's own save / tab-switch from firing alongside.
+    if (k === 's') {
+      event.preventDefault()
+      ui.setBoardView('single')
+      return
+    }
+    if (k === 'b') {
+      event.preventDefault()
+      ui.setBoardView('both')
+      return
+    }
+    if (ui.boardView === 'single') {
+      if (event.key === '1') {
+        event.preventDefault()
+        ui.setSingleSide('top')
+        return
+      }
+      if (event.key === '2') {
+        event.preventDefault()
+        ui.setSingleSide('bottom')
+        return
+      }
     }
   }
   // Story 8.8: Escape during a node drag cancels it — the wire returns to
@@ -1165,61 +1200,92 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="board-workspace" @contextmenu.prevent>
+    <!-- Epic 11: single-side view puts a Top/Bottom tab pair above the one
+         visible pane; both-side view shows the pair with no tabs. -->
     <div
-      ref="topPaneEl"
-      class="pane"
-      :class="{ placing: library.pendingComponent, wiring: wireFrom !== null }"
-      @wheel.prevent="onWheel('top', $event)"
-      @mousedown="onMouseDown('top', $event)"
-      @mousemove="onPaneMove('top', $event)"
-      @mouseleave="onPaneLeave('top')"
+      v-if="ui.boardView === 'single'"
+      class="side-tabs"
+      role="tablist"
+      aria-label="Board side"
     >
-      <BoardSide
-        :width="board.width"
-        :height="board.height"
-        :origin-x="board.originX"
-        :origin-y="board.originY"
-        :mirror="false"
-        :view-box="viewBoxFor('top')"
-        label="Top side"
-        :components="board.components"
-        :ghost="ghost.top"
-        :ghost-rotation="ghostRot"
-        :wires="wires"
-        :wire-preview="wirePreview"
-        :highlight-key="ui.hoverNetKey"
-        @wire-press="onWirePress"
-        @node-drag="onNodeDrag"
-        @comp-drag="onCompDrag"
-      />
+      <button
+        role="tab"
+        :aria-selected="ui.singleSide === 'top'"
+        :class="{ active: ui.singleSide === 'top' }"
+        title="Top side (Ctrl+1)"
+        @click="ui.setSingleSide('top')"
+      >
+        Top
+      </button>
+      <button
+        role="tab"
+        :aria-selected="ui.singleSide === 'bottom'"
+        :class="{ active: ui.singleSide === 'bottom' }"
+        title="Bottom side (Ctrl+2)"
+        @click="ui.setSingleSide('bottom')"
+      >
+        Bottom
+      </button>
     </div>
-    <div
-      ref="bottomPaneEl"
-      class="pane"
-      :class="{ placing: library.pendingComponent, wiring: wireFrom !== null }"
-      @wheel.prevent="onWheel('bottom', $event)"
-      @mousedown="onMouseDown('bottom', $event)"
-      @mousemove="onPaneMove('bottom', $event)"
-      @mouseleave="onPaneLeave('bottom')"
-    >
-      <BoardSide
-        :width="board.width"
-        :height="board.height"
-        :origin-x="board.originX"
-        :origin-y="board.originY"
-        :mirror="true"
-        :view-box="viewBoxFor('bottom')"
-        label="Bottom side"
-        :components="board.components"
-        :ghost="ghost.bottom"
-        :ghost-rotation="ghostRot"
-        :wires="wires"
-        :wire-preview="wirePreview"
-        :highlight-key="ui.hoverNetKey"
-        @wire-press="onWirePress"
-        @node-drag="onNodeDrag"
-        @comp-drag="onCompDrag"
-      />
+    <div class="panes">
+      <div
+        ref="topPaneEl"
+        v-show="paneVisible('top')"
+        class="pane"
+        :class="{ placing: library.pendingComponent, wiring: wireFrom !== null }"
+        @wheel.prevent="onWheel('top', $event)"
+        @mousedown="onMouseDown('top', $event)"
+        @mousemove="onPaneMove('top', $event)"
+        @mouseleave="onPaneLeave('top')"
+      >
+        <BoardSide
+          :width="board.width"
+          :height="board.height"
+          :origin-x="board.originX"
+          :origin-y="board.originY"
+          :mirror="false"
+          :view-box="viewBoxFor('top')"
+          label="Top side"
+          :components="board.components"
+          :ghost="ghost.top"
+          :ghost-rotation="ghostRot"
+          :wires="wires"
+          :wire-preview="wirePreview"
+          :highlight-key="ui.hoverNetKey"
+          @wire-press="onWirePress"
+          @node-drag="onNodeDrag"
+          @comp-drag="onCompDrag"
+        />
+      </div>
+      <div
+        ref="bottomPaneEl"
+        v-show="paneVisible('bottom')"
+        class="pane"
+        :class="{ placing: library.pendingComponent, wiring: wireFrom !== null }"
+        @wheel.prevent="onWheel('bottom', $event)"
+        @mousedown="onMouseDown('bottom', $event)"
+        @mousemove="onPaneMove('bottom', $event)"
+        @mouseleave="onPaneLeave('bottom')"
+      >
+        <BoardSide
+          :width="board.width"
+          :height="board.height"
+          :origin-x="board.originX"
+          :origin-y="board.originY"
+          :mirror="true"
+          :view-box="viewBoxFor('bottom')"
+          label="Bottom side"
+          :components="board.components"
+          :ghost="ghost.bottom"
+          :ghost-rotation="ghostRot"
+          :wires="wires"
+          :wire-preview="wirePreview"
+          :highlight-key="ui.hoverNetKey"
+          @wire-press="onWirePress"
+          @node-drag="onNodeDrag"
+          @comp-drag="onCompDrag"
+        />
+      </div>
     </div>
   </div>
 </template>
@@ -1228,9 +1294,45 @@ onBeforeUnmount(() => {
 .board-workspace {
   flex: 1;
   display: flex;
+  flex-direction: column;
+  min-height: 0;
+  user-select: none;
+}
+
+/* Epic 11: the side tabs sit above the single visible pane. */
+.side-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 4px 6px 0;
+  flex-shrink: 0;
+}
+
+.side-tabs button {
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-bottom: none;
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(255, 255, 255, 0.6);
+  font-size: 11px;
+  padding: 4px 16px;
+  border-radius: 6px 6px 0 0;
+  cursor: pointer;
+}
+
+.side-tabs button:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.side-tabs button.active {
+  background: #3a3a44;
+  color: #fff;
+  border-color: rgba(255, 255, 255, 0.25);
+}
+
+.panes {
+  flex: 1;
+  display: flex;
   min-height: 0;
   gap: 2px;
-  user-select: none;
 }
 
 .pane {
