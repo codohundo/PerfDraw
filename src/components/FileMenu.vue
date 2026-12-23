@@ -3,6 +3,7 @@ import { ref, watch } from 'vue'
 import { useUiStore } from '../stores/ui'
 import { useWorkspaceStore } from '../stores/workspace'
 import { useLibraryStore } from '../stores/library'
+import LibraryManager from './LibraryManager.vue'
 import { useDesignNets } from '../composables/useDesignNets'
 import { netListText } from '../model/nets'
 
@@ -14,6 +15,8 @@ const open = ref(false)
 const fileInput = ref<HTMLInputElement | null>(null)
 /** Story 4.4: separate picker for library imports. */
 const libraryInput = ref<HTMLInputElement | null>(null)
+/** Story 4.5: the manage-library dialog. */
+const managerOpen = ref(false)
 
 // A different top-level menu opening closes this one (and vice versa).
 watch(
@@ -141,8 +144,11 @@ async function onFileChosen(event: Event): Promise<void> {
         </button>
         <button role="menuitem" @click="exportLibrary">Export library…</button>
         <button role="menuitem" @click="pickLibraryFile">Import library…</button>
+        <button role="menuitem" @click="managerOpen = true; close()">Manage library…</button>
       </div>
     </template>
+
+    <LibraryManager v-if="managerOpen" @close="managerOpen = false" />
 
     <input
       ref="fileInput"

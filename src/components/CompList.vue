@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { isPinPart } from '../model/component'
 import { useLibraryStore } from '../stores/library'
 import { useUiStore } from '../stores/ui'
 import { useWorkspaceStore } from '../stores/workspace'
@@ -24,6 +23,8 @@ interface CompRow {
   ref: string
   name: string
   pinCount: number | null
+  /** Story 4.6: the part was deleted from the library (tombstone). */
+  deleted: boolean
 }
 
 const rows = computed<CompRow[]>(() => {
@@ -33,12 +34,14 @@ const rows = computed<CompRow[]>(() => {
     .map((c): CompRow | null => {
       const lib = library.components.find((l) => l.guid === c.guid)
       // Wiring-tool pins are joints, not parts — the net list covers them.
-      if (lib && isPinPart(lib)) return null
+      // Checked by name so a tombstoned "Pin" part still hides its TPs.
+      if (lib && lib.name === 'Pin') return null
       return {
         id: c.id,
         ref: c.ref,
         name: lib?.name ?? '(missing part)',
         pinCount: lib?.pins.length ?? null,
+        deleted: lib?.deleted === true,
       }
     })
     .filter((r): r is CompRow => r !== null)
@@ -69,7 +72,10 @@ function isPinned(id: string): boolean {
         v-for="row in rows"
         :key="row.id"
         class="comp-row"
-        :class="{ active: ui.hoverComponentId === row.id || isPinned(row.id) }"
+        :class="{
+          active: ui.hoverComponentId === row.id || isPinned(row.id),
+          gone: row.deleted,
+        }"
         @mouseenter="ui.setHoverComponentId(row.id)"
         @mouseleave="ui.setHoverComponentId(null)"
         @click="
@@ -78,6 +84,11 @@ function isPinned(id: string): boolean {
       >
         <span class="comp-ref">{{ row.ref || row.name }}</span>
         <span class="comp-name">{{ row.ref ? row.name : '' }}</span>
+        <!-- Story 4.6: a part deleted from the library keeps working on the
+             board; the row says so. -->
+        <span v-if="row.deleted" class="comp-deleted" title="This part was deleted from the library">
+          deleted
+        </span>
         <span class="comp-pins">
           {{ row.pinCount === null ? '—' : `${row.pinCount} ${row.pinCount === 1 ? 'pin' : 'pins'}` }}
         </span>
@@ -169,5 +180,21 @@ function isPinned(id: string): boolean {
   color: rgba(255, 255, 255, 0.45);
   font-size: 10px;
   margin-left: auto;
+}
+
+/* Story 4.6: instances of a deleted part stay fully usable — the row just
+   dims and carries the marker. */
+.comp-row.gone .comp-ref,
+.comp-row.gone .comp-name {
+  color: rgba(255, 255, 255, 0.4);
+}
+
+.comp-deleted {
+  color: #e5484d;
+  font-size: 9px;
+  border: 1px solid rgba(229, 72, 77, 0.5);
+  border-radius: 4px;
+  padding: 0 4px;
+  white-space: nowrap;
 }
 </style>

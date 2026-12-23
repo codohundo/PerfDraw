@@ -124,6 +124,27 @@ export const useLibraryStore = defineStore('library', {
     },
 
     /**
+     * Story 4.5: delete a component from the library — it leaves the top
+     * menus (visibleComponents filters tombstones) but keeps its entry as a
+     * tombstone, never purged. The tombstone is recorded as an override, so
+     * the deletion survives reloads and exports mark the part deleted (Story
+     * 4.3), hiding it on other machines' toolbars. Placed instances keep
+     * working (Story 4.6); only new placements stop. Returns false when the
+     * part is unknown or already deleted.
+     */
+    deleteComponent(guid: string): boolean {
+      const index = this.components.findIndex((c) => c.guid === guid)
+      if (index === -1) return false
+      const current = this.components[index]
+      if (current.deleted) return false
+      const tombstone = { ...current, deleted: true }
+      this.components[index] = tombstone
+      this.overrides[guid] = tombstone
+      saveOverrides(this.overrides)
+      return true
+    },
+
+    /**
      * Story 4.3: the whole library as one JSON document — every component
      * including tombstones, so a deletion survives export/import cycles and
      * hides the part on other machines' toolbars.

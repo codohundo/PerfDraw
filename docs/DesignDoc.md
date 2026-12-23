@@ -262,7 +262,7 @@ back. A malformed file is refused with a message and changes nothing (the merge 
 list in one pass and writes storage once at the end); a summary alert reports added / updated /
 already-identical / invalid counts.
 
-**Story 4.5 — Delete a component from the library** (not implemented)
+**Story 4.5 — Delete a component from the library** (implemented)
 As a user, I want to delete a component from the library, so that I can clean up parts I no
 longer want. Deletion removes it from the top menu bar but keeps a "deleted" marker (tombstone)
 in the library model; the exported file records the component as deleted so the deletion survives
@@ -270,11 +270,29 @@ export/import cycles and hides the part on other machines' toolbars. Tombstoned 
 never purged — tombstones are simply left in place (the core library may be refreshed with
 release updates from time to time).
 
-**Story 4.6 — Deleted components in existing layouts** (not implemented)
+Implemented: File → "Manage library…" opens a dialog listing every part (name, category path,
+pin count) with a Delete button on each active one — tombstones are listed too, dimmed with a
+"deleted" tag, never purged. Deleting asks for confirmation, flips the part's tombstone flag,
+and records it as a library override (Story 4.4's persistence), so the deletion survives reloads,
+appears in exports, and hides the part from the menus everywhere. Re-importing the part active
+brings it back (latest-wins). The dialog's hint text says all of this.
+
+**Story 4.6 — Deleted components in existing layouts** (implemented)
 As a user, I want that when a layout uses a component that has been deleted from the library, the
 placed instances are labeled as deleted and I can keep working with them (select, move, wire), but
 I cannot place new instances of that component, so that old designs stay usable while the library
 moves on.
+
+Implemented: the board already looked instances up in the full library (tombstones included), so
+placed parts of a deleted component keep drawing, selecting, moving and wiring exactly as before —
+nothing about the tombstone flag changes geometry. The component list labels them: the row dims
+and carries a red "deleted" marker (with a tooltip), while hover, pin and multi-select keep
+working. New placements stop at the source: the part menus are generated from the visible (active)
+components only, and the placement ghost resolves through the pending-component getter, which
+excludes tombstones — a deleted part can no longer be picked, and an instance already pending when
+the deletion happens simply cannot be placed. Wiring-tool pins are unaffected: the list's TP
+exclusion checks the part by name, so even a tombstoned "Pin" part keeps its TPs out of the
+component list.
 
 ### Epic 5 — Component Placement
 
