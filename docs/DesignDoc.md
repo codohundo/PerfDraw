@@ -794,7 +794,9 @@ As a user, I want the part name shown along the bottom edge of each placed compo
 pin's name shown beside its pin number, and I want a settings checkbox per label field so I can
 turn any of them off, so that the board stays readable no matter how densely it is packed.
 
-Implemented: a placed component draws its library **part name** centred a hair below the bottom
+Implemented: a placed component draws its **instance name** — the name editable from the
+component list (Story 5.5), falling back to the library part name for instances saved before
+names existed — centred a hair below the bottom
 edge of its body (the reference designator keeps the top edge), and a pin that carries a name
 draws it beside its number ("3 Q" style; a nameless pin shows just the number). Where the label
 sits and which way it runs is configurable per part (Story 10.7). The Settings

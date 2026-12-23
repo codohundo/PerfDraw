@@ -194,7 +194,9 @@ The Settings mode carries:
   which trims the board flush around the design.
 - **Appearance** — "Shift to highlight" (hover scope flip).
 - **Labels** — a checkbox for each on-board label field: **Reference designators** (top edge),
-  **Part names** (bottom edge), **Pin numbers**, **Pin names** (beside the numbers). All on by
+  **Part names** (bottom edge — the instance name you edit in the component list, or the library
+  part name for placements made before names existed), **Pin numbers**, **Pin names** (beside the
+  numbers). All on by
   default; toggling redraws both panes instantly.
 - **Shortcuts** — rebind the Select / Wire / Delete / Rotate keys to any single character.
 

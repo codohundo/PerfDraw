@@ -111,7 +111,7 @@ interface DrawnComponent {
   label: string
   labelX: number
   labelY: number
-  /** Part name (library) drawn along the bottom edge of the body. */
+  /** Instance name (library part name as fallback) along the bottom edge. */
   partName: string
   partNameX: number
   partNameY: number
@@ -163,9 +163,11 @@ const drawn = computed<DrawnComponent[]>(() => {
       label: placed.ref || comp.name,
       labelX,
       labelY,
-      // The part name along the bottom edge — the same hair's-below-the-box
-      // treatment as the top label, mirrored.
-      partName: comp.name,
+      // The instance's name (editable in the component list) along the
+      // bottom edge; instances saved before names existed fall back to the
+      // library part name. Same hair's-below-the-box treatment as the top
+      // label, mirrored.
+      partName: placed.name || comp.name,
       partNameX: labelX,
       partNameY: hasBox ? Math.max(...boxYs) + 0.85 : placed.y + 1.4,
       pinLabel,
