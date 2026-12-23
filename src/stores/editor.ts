@@ -212,7 +212,7 @@ export const useEditorStore = defineStore('editor', {
     validate(): string[] {
       const errors: string[] = []
       const d = this.draft
-      if (!d.name.trim()) errors.push('The part needs a name.')
+      if (!d.name.trim()) errors.push('The part needs a part name.')
       const seen = new Set<number>()
       for (const p of d.pins) {
         if (!Number.isInteger(p.number) || p.number < 1) {
@@ -261,6 +261,8 @@ function emptyDraft(): LibraryComponent {
   return {
     guid: '',
     name: '',
+    partNumber: '',
+    partSource: '',
     description: '',
     category: [],
     deleted: false,

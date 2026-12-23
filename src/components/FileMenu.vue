@@ -97,12 +97,22 @@ async function onLibraryChosen(event: Event): Promise<void> {
     if (r.added > 0) parts.push(`${r.added} added`)
     if (r.updated > 0) parts.push(`${r.updated} updated`)
     if (r.skipped > 0) parts.push(`${r.skipped} already identical`)
-    if (r.invalid > 0) parts.push(`${r.invalid} invalid (rejected)`)
-    window.alert(
+    const otherInvalid = r.invalid - r.missingName.length
+    if (otherInvalid > 0) parts.push(`${otherInvalid} invalid (rejected)`)
+    let message =
       parts.length > 0
         ? `Library import: ${parts.join(', ')}.`
-        : 'Library import: nothing to do — the file matches the library.',
-    )
+        : r.missingName.length > 0
+          ? 'Library import: nothing imported.'
+          : 'Library import: nothing to do — the file matches the library.'
+    // The part name is mandatory: components rejected for missing it get
+    // their own section, listed by GUID so the file can be fixed.
+    if (r.missingName.length > 0) {
+      message += `\n\nRejected — missing part name (${r.missingName.length}):\n${r.missingName
+        .map((g) => `  • ${g}`)
+        .join('\n')}`
+    }
+    window.alert(message)
   } catch (err) {
     window.alert(err instanceof Error ? err.message : 'Could not import that file.')
   }

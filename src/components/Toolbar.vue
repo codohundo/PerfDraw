@@ -173,6 +173,23 @@ function onShortcutChange(which: 'select' | 'wire' | 'delete' | 'rotate', event:
   ui.setShortcut(which, input.value)
   input.value = ui.shortcuts[which]
 }
+
+/**
+ * The board-label checkboxes: each label field on the board — the instance
+ * reference designator, the part name along the bottom edge, pin numbers,
+ * and pin names beside them — can be turned off independently. Both panes
+ * redraw immediately and the choice persists.
+ */
+const labelRows: Array<{ key: 'refs' | 'partNames' | 'pinNumbers' | 'pinNames'; label: string }> = [
+  { key: 'refs', label: 'Reference designators' },
+  { key: 'partNames', label: 'Part names' },
+  { key: 'pinNumbers', label: 'Pin numbers' },
+  { key: 'pinNames', label: 'Pin names' },
+]
+
+function onLabelChange(key: 'refs' | 'partNames' | 'pinNumbers' | 'pinNames', event: Event): void {
+  ui.setLabelVisible(key, (event.target as HTMLInputElement).checked)
+}
 </script>
 
 <template>
@@ -450,6 +467,19 @@ function onShortcutChange(which: 'select' | 'wire' | 'delete' | 'rotate', event:
           <label class="check">
             <input type="checkbox" :checked="ui.shiftToHighlight" @change="onHighlightChange" />
             Shift to highlight
+          </label>
+        </div>
+
+        <!-- Board labels: one checkbox per label field drawn on the panes. -->
+        <div class="group">
+          <span class="group-label">Labels</span>
+          <label v-for="row in labelRows" :key="row.key" class="check">
+            <input
+              type="checkbox"
+              :checked="ui.labels[row.key]"
+              @change="onLabelChange(row.key, $event)"
+            />
+            {{ row.label }}
           </label>
         </div>
 

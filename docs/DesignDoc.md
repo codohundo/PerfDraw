@@ -221,6 +221,11 @@ sample library includes a single-pin "Pin" part (no body outline), so a soldered
 be placed manually — the same node connection pins create when wires land on a pad (Story 6.5).
 Components may carry an optional `refPrefix` override for their reference-designator prefix
 (Story 5.4); the sample "Pin" part sets `"refPrefix": "TP"`.
+The part's `name` is the **part name** and is mandatory: a component with a missing or blank
+name is rejected wherever a library loads (bundled files, imported files, stored overrides),
+never reaching the board. Components may also carry a `partNumber` (manufacturer/ordering
+number, e.g. "SN74HC00N") and a `partSource` (where the part comes from, e.g. "Digi-Key");
+both are free text, optional, and travel with the part through exports and imports.
 
 **Story 4.2 — Top menu bar generated from the library** (implemented)
 As a user, I want a top toolbar with a dropdown menu for each component category, and the menus
@@ -261,6 +266,9 @@ from the menus and survives reloads, and a later import carrying the same GUID a
 back. A malformed file is refused with a message and changes nothing (the merge builds the next
 list in one pass and writes storage once at the end); a summary alert reports added / updated /
 already-identical / invalid counts.
+Components missing the mandatory part name (Story 4.1) are rejected as their own category: the
+alert's counts subtract them from the generic invalid count and a **"Rejected — missing part
+name"** section follows, listing every refused component by GUID so the file can be fixed.
 
 **Story 4.5 — Delete a component from the library** (implemented)
 As a user, I want to delete a component from the library, so that I can clean up parts I no
@@ -339,6 +347,19 @@ diodes, Q transistors, Y crystals, SW switches, J connectors, K relays, T transf
 RV pots, BZ buzzers, BT batteries, TP test points); a keyword in any category path segment; or
 "X" as a last resort. The board label shows the instance ref (falling back to the library name
 for instances saved before designators existed). Refs persist with the design.
+
+**Story 5.5 — Instance names** (implemented)
+As a user, I want every placed component instance to carry its own name — distinct from the
+library part's name — so I can give each placement on a design a meaningful label of its own.
+
+Implemented: each placed instance carries a `name` field in the design copy (never the library
+copy). At placement it is populated with the part's name, so a fresh DIP-14 reads "DIP-14" until
+renamed; wiring-tool pins carry the "Pin" part's name like any other. The component list shows
+the instance name, and clicking a row's name opens an inline editor: every keystroke is saved
+straight onto the placed instance (no Save button — the design's auto-persist carries it),
+Enter or a click away finishes, and Escape restores the name it had when editing started. Names
+persist with the design; instances saved before names existed show the library part name (the
+empty stored name falls back to it everywhere).
 
 ### Epic 6 — Wiring
 
@@ -731,13 +752,17 @@ the net list (Story 7.3).
 Implemented: the bottom strip's two lists stack in the left toolbar — "Components" above "Nets"
 (the net list moved here in Story 9.1, so "alongside" is the shared strip). Each row shows the
 instance's reference designator (falling back to the library name for pre-designator saves), the
-part name, and the pin count, sorted by reference with natural ordering (U2 before U10) and the
+instance name (Story 5.5 — the part's name by default, renamed per placement), and the pin count,
+sorted by reference with natural ordering (U2 before U10) and the
 count falling back to an em dash when the library part is missing. Wiring-tool pins — the
 library's "Pin" part, TPs — are left out: they are solder joints the net list already shows, not
 parts to find. Hovering a row rings that component's pins on both board panes through the shared
 `hoverComponentId` (the rings are independent of the net highlight, which lights up a different
 layer), and clicking a row pins/unpins the component — Ctrl/Cmd-click adds, Story 8.4 — so the
 row is also a Delete target and a multi-selection member, and Delete/undo work unchanged.
+Clicking the row's name (and not elsewhere on the row) swaps it for an inline text editor:
+typing saves the instance name live, Enter or a click away commits, Escape restores the old
+name (Story 5.5) — the press that opens the editor never pins the component.
 
 **Story 9.6 — Board trimming** (implemented)
 As a user, I want to trim an oversized board down to my design, so that the layout has no wasted
@@ -763,6 +788,20 @@ placed or the board is already tight. Each successful resize records one history
 single Ctrl+Z undoes it. Fix riding along: trimming exposed a latent drawing bug — the bottom
 pane's board-body rect used unmirrored coordinates, so after a left trim the green background sat
 offset right of the pads; it now draws in the pane's mirrored frame like everything else.
+
+**Story 9.7 — Board labels: part name, pin names, and label toggles** (implemented)
+As a user, I want the part name shown along the bottom edge of each placed component and each
+pin's name shown beside its pin number, and I want a settings checkbox per label field so I can
+turn any of them off, so that the board stays readable no matter how densely it is packed.
+
+Implemented: a placed component draws its library **part name** centred a hair below the bottom
+edge of its body (the reference designator keeps the top edge), and a pin that carries a name
+draws it beside its number ("3 Q" style; a nameless pin shows just the number). The Settings
+section gains a "Labels" group with one checkbox per label field — **Reference designators**
+(the top-edge instance ref), **Part names**, **Pin numbers** and **Pin names** — each toggling
+instantly on both panes (and on the see-through footprints, which fade with the rest of the
+component). All four default to on; the choices persist with the other settings. Ghost
+components draw no labels — the part is not placed yet.
 
 ---
 
@@ -809,8 +848,11 @@ As a user, I want a properties frame for entering the part's name, category (inc
 categories), label, and any other relevant part properties, so that the component is complete and
 lands in the right place in the top menu bar.
 
-Implemented: the properties frame beside the canvas carries the part's Name, Category, Ref
-prefix and Description. The category is a single " / "-separated path input — "ICs / DIP-14"
+Implemented: the properties frame beside the canvas carries the part's Part Name (marked with a
+red `*` — mandatory, Story 4.1), Part Number, Part Source, Category, Ref prefix and Description.
+Part number and part source are free-text fields for the manufacturer/ordering number and where
+the part comes from; both are optional and ride along in exports and imports. The category is a
+single " / "-separated path input — "ICs / DIP-14"
 types nested categories, and empty means "(Uncategorized)"; the path drives the top menu tree
 exactly like an imported part's. The input offers a dropdown of existing categories: every
 path used in the library plus all of its prefixes (a part filed under "ICs / DIP-14"
@@ -830,7 +872,8 @@ randomly generated GUID assigned to new components) and to offer exporting the l
 download, so that new components are instantly usable in layouts and the library can be persisted
 on demand.
 
-Implemented: "Save to library" validates the draft under the Story 4.1 rules (name required, at
+Implemented: "Save to library" validates the draft under the Story 4.1 rules (part name required
+— the red `*` field, refusal lists "The part needs a part name.", at
 least one pin, pin numbers positive integers and unique, outline empty or ≥3 points) and refuses
 with the error list shown beside the buttons when anything fails. A valid draft is written into
 the in-memory library immediately — a new part gets a random GUID (`crypto.randomUUID`), so it

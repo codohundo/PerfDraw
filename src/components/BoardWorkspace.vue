@@ -375,6 +375,9 @@ function placeAt(side: 'top' | 'bottom', event: MouseEvent): void {
       design.board.components.map((c) => c.ref),
       defaultRefPrefix(comp),
     ),
+    // Story 5.5: the instance starts life named after its part; the
+    // component list lets the user rename it per placement.
+    name: comp.name,
   }
   // One hole, one lead: if any pin of the component would land on a pad that
   // already carries a pin (from any placed component, either side), the click
@@ -516,6 +519,7 @@ function ensureWirePin(x: number, y: number, side: 'top' | 'bottom'): void {
       design.board.components.map((c) => c.ref),
       defaultRefPrefix(pinPart),
     ),
+    name: pinPart.name,
   }
   design.board.components.push(placed)
 }

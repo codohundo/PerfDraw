@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { useLibraryStore } from '../stores/library'
 import { useUiStore } from '../stores/ui'
 import { useWorkspaceStore } from '../stores/workspace'
@@ -7,12 +7,16 @@ import { useWorkspaceStore } from '../stores/workspace'
 /**
  * The component list (Story 9.5): the bottom strip's other half — one row per
  * component placed on the active design, showing its reference designator,
- * part name and pin count, sorted by reference (naturally, so U2 precedes
+ * instance name (Story 5.5 — defaults to the part's name, editable per
+ * placement) and pin count, sorted by reference (naturally, so U2 precedes
  * U10). Wiring-tool pins (the library's "Pin" part, TPs) are left out: they
  * are solder joints the net list already shows, not parts to find. Hovering a
  * row rings that component's pins on both board panes — the same see-what-this-
  * is pattern as the net list — and clicking a row pins/unpins it (with Ctrl/
- * Cmd adding, Story 8.4), making it the Delete key's target.
+ * Cmd adding, Story 8.4), making it the Delete key's target. Clicking the
+ * name turns the row into an inline editor: every keystroke is saved straight
+ * onto the placed instance (no Save button); Enter or a click away finishes,
+ * Escape puts the old name back.
  */
 const ui = useUiStore()
 const workspace = useWorkspaceStore()
@@ -39,7 +43,9 @@ const rows = computed<CompRow[]>(() => {
       return {
         id: c.id,
         ref: c.ref,
-        name: lib?.name ?? '(missing part)',
+        // Story 5.5: the instance's own name; instances saved before names
+        // existed fall back to the library part name.
+        name: c.name || lib?.name || '(missing part)',
         pinCount: lib?.pins.length ?? null,
         deleted: lib?.deleted === true,
       }
@@ -54,6 +60,70 @@ const rows = computed<CompRow[]>(() => {
 function isPinned(id: string): boolean {
   return ui.pinned.some((p) => p.kind === 'component' && p.id === id)
 }
+
+// --- Inline rename (Story 5.5) ---
+
+/** The row whose name is being edited, or null when no row is. */
+const editingId = ref<string | null>(null)
+const editValue = ref('')
+/** The instance's saved name when editing started, for Escape to restore. */
+let editOriginal = ''
+/** The open editor's input, focused once when it swaps in. */
+const editInput = ref<HTMLInputElement | null>(null)
+
+function placedOf(id: string) {
+  return workspace.activeDesign?.board.components.find((c) => c.id === id) ?? null
+}
+
+function startEdit(row: CompRow, event: Event): void {
+  // The press must not reach the row (that would pin the component).
+  event.stopPropagation()
+  const placed = placedOf(row.id)
+  if (!placed) return
+  editOriginal = placed.name
+  editValue.value = placed.name || row.name
+  editingId.value = row.id
+  // Focus and select-all once the editor has swapped in — a rename usually
+  // replaces. This must NOT run on every re-render (which each keystroke
+  // causes, since the save feeds the rows computed): a ref FUNCTION gets
+  // re-invoked on re-patch and would re-select the text under the user's
+  // fingers. A plain template ref + nextTick fires exactly once.
+  void nextTick(() => {
+    editInput.value?.focus()
+    editInput.value?.select()
+  })
+}
+
+/** Every keystroke is the save — the design auto-persists on its own. The
+ *  local binding updates in lockstep so the input stays controlled and the
+ *  re-render each save triggers never fights what was just typed. */
+function onEditInput(event: Event): void {
+  const id = editingId.value
+  if (!id) return
+  const value = (event.target as HTMLInputElement).value
+  editValue.value = value
+  const placed = placedOf(id)
+  if (placed) placed.name = value
+}
+
+function endEdit(): void {
+  editingId.value = null
+}
+
+function onEditKeydown(event: KeyboardEvent): void {
+  if (event.key === 'Enter') {
+    ;(event.target as HTMLInputElement).blur()
+    endEdit()
+  } else if (event.key === 'Escape') {
+    const id = editingId.value
+    if (id) {
+      const placed = placedOf(id)
+      if (placed) placed.name = editOriginal
+    }
+    endEdit()
+  }
+}
+
 </script>
 
 <template>
@@ -83,7 +153,25 @@ function isPinned(id: string): boolean {
         "
       >
         <span class="comp-ref">{{ row.ref || row.name }}</span>
-        <span class="comp-name">{{ row.ref ? row.name : '' }}</span>
+        <span
+          v-if="editingId !== row.id"
+          class="comp-name"
+          title="Click to rename this instance"
+          @click="startEdit(row, $event)"
+        >
+          {{ row.ref ? row.name : '' }}
+        </span>
+        <input
+          v-else
+          ref="editInput"
+          class="comp-name comp-edit"
+          :value="editValue"
+          aria-label="Instance name"
+          @input="onEditInput"
+          @keydown="onEditKeydown"
+          @blur="endEdit"
+          @click.stop
+        />
         <!-- Story 4.6: a part deleted from the library keeps working on the
              board; the row says so. -->
         <span v-if="row.deleted" class="comp-deleted" title="This part was deleted from the library">
@@ -174,6 +262,23 @@ function isPinned(id: string): boolean {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Clicking the name swaps it for this inline editor; typing saves live. */
+.comp-edit {
+  flex: 1;
+  min-width: 0;
+  background: #1e1e24;
+  border: 1px solid rgba(120, 160, 255, 0.6);
+  border-radius: 4px;
+  color: #fff;
+  font-size: 11px;
+  font-family: inherit;
+  padding: 1px 4px;
+}
+
+.comp-edit:focus {
+  outline: none;
 }
 
 .comp-pins {

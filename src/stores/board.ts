@@ -32,6 +32,13 @@ export interface PlacedComponent {
    * the board then falls back to showing the library name.
    */
   ref: string
+  /**
+   * Story 5.5: this instance's name — unique to the placement (not the
+   * library), populated with the part's name at placement and editable
+   * from the component list. Empty for instances saved before names
+   * existed; views then fall back to the library part name.
+   */
+  name: string
 }
 
 export interface BoardState {
@@ -170,5 +177,6 @@ export function normalizePlaced(raw: unknown): PlacedComponent | null {
   const rot = Number(c.rotation)
   const rotation = (rot === 1 || rot === 2 || rot === 3 ? rot : 0) as Rotation
   const ref = typeof c.ref === 'string' ? c.ref : ''
-  return { id: c.id, guid: c.guid, side, x: c.x, y: c.y, rotation, ref }
+  const name = typeof c.name === 'string' ? c.name : ''
+  return { id: c.id, guid: c.guid, side, x: c.x, y: c.y, rotation, ref, name }
 }

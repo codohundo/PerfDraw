@@ -23,7 +23,16 @@ export interface Pin extends Point {
 
 export interface LibraryComponent {
   guid: string
+  /**
+   * The part name — mandatory (a component without one is rejected on load
+   * and import). Placed instances copy it into their own name field at
+   * placement (Story 5.5) and it is drawn on the board's bottom edge.
+   */
   name: string
+  /** Manufacturer/ordering part number (e.g. "SN74HC00N"); empty = unset. */
+  partNumber: string
+  /** Where the part comes from (e.g. "Digi-Key", "Mouser"); empty = unset. */
+  partSource: string
   description: string
   /** Path of categories, outermost first, e.g. ["ICs", "DIP-14"]. */
   category: string[]
@@ -48,6 +57,8 @@ export interface LibraryFile {
 export interface LibraryFileComponent {
   guid: string
   name: string
+  partNumber?: string
+  partSource?: string
   description?: string
   category?: string[]
   deleted?: boolean
@@ -90,13 +101,27 @@ export function isPinPart(comp: Pick<LibraryComponent, 'name' | 'deleted'>): boo
   return comp.name === 'Pin' && !comp.deleted
 }
 
+/**
+ * The part name is mandatory (the editor marks it required and import
+ * reports the rejections as their own section): a missing or blank name is
+ * not a component. Returns the trimmed name, or null when there is none.
+ */
+export function partNameOf(raw: LibraryFileComponent | null | undefined): string | null {
+  if (!raw || typeof raw.name !== 'string') return null
+  const name = raw.name.trim()
+  return name.length > 0 ? name : null
+}
+
 export function normalizeComponent(raw: LibraryFileComponent): LibraryComponent | null {
   if (!raw || typeof raw.guid !== 'string' || !raw.guid) return null
-  if (typeof raw.name !== 'string' || !raw.name) return null
+  const name = partNameOf(raw)
+  if (name === null) return null
   if (!validPins(raw)) return null
   return {
     guid: raw.guid,
-    name: raw.name,
+    name,
+    partNumber: typeof raw.partNumber === 'string' ? raw.partNumber : '',
+    partSource: typeof raw.partSource === 'string' ? raw.partSource : '',
     description: typeof raw.description === 'string' ? raw.description : '',
     category: Array.isArray(raw.category) ? raw.category.filter((c) => typeof c === 'string') : [],
     deleted: raw.deleted === true,

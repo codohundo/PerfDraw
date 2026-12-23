@@ -105,11 +105,15 @@ function screenX(x: number): number {
 interface DrawnComponent {
   id: string
   seeThrough: boolean
-  pins: Array<{ x: number; y: number; number: number; pad: string }>
+  pins: Array<{ x: number; y: number; number: number; name: string; pad: string }>
   outline: string
   label: string
   labelX: number
   labelY: number
+  /** Part name (library) drawn along the bottom edge of the body. */
+  partName: string
+  partNameX: number
+  partNameY: number
 }
 
 const drawn = computed<DrawnComponent[]>(() => {
@@ -138,6 +142,7 @@ const drawn = computed<DrawnComponent[]>(() => {
         x: screenX(p.x),
         y: p.y,
         number: p.number,
+        name: p.name,
         pad: `${p.x},${p.y}`,
       })),
       outline: geo.outline.map((p) => `${screenX(p.x)},${p.y}`).join(' '),
@@ -146,6 +151,11 @@ const drawn = computed<DrawnComponent[]>(() => {
       label: placed.ref || comp.name,
       labelX,
       labelY,
+      // The part name along the bottom edge — the same hair's-below-the-box
+      // treatment as the top label, mirrored.
+      partName: comp.name,
+      partNameX: labelX,
+      partNameY: hasBox ? Math.max(...boxYs) + 0.85 : placed.y + 1.4,
     })
   }
   // See-through footprints first, solid ones on top.
@@ -423,6 +433,18 @@ function onWireMouseDown(wireId: string, event: MouseEvent): void {
 }
 
 /**
+ * One pin's board label: its number and, when the pin carries a name and
+ * the setting is on, the name beside it ("3 Q" style). Empty when both
+ * label fields are off or the pin has nothing to say.
+ */
+function pinText(pin: { number: number; name: string }): string {
+  const parts: string[] = []
+  if (ui.labels.pinNumbers) parts.push(String(pin.number))
+  if (ui.labels.pinNames && pin.name) parts.push(pin.name)
+  return parts.join(' ')
+}
+
+/**
  * A left press on a component: select mode starts a move drag (Story 8.7) —
  * a press that never travels is a click and pins the component (Story 8.3,
  * decided by the workspace on mouse-up). Wire mode lets the click bubble to
@@ -663,16 +685,24 @@ const netHi = computed(() => {
           @mouseenter="hoverPad(pin.pad)"
           @mouseleave="hoverPad(null)"
         />
-        <text
-          v-for="(pin, i) in d.pins"
-          :key="`n${i}`"
-          :x="pin.x + 0.35"
-          :y="pin.y + 0.22"
-          class="pin-num"
-        >
-          {{ pin.number }}
+        <!-- Pin labels (settings checkboxes): the number, and the pin name
+             beside it when the pin carries one. -->
+        <template v-for="(pin, i) in d.pins" :key="`n${i}`">
+          <text
+            v-if="ui.labels.pinNumbers || ui.labels.pinNames"
+            :x="pin.x + 0.35"
+            :y="pin.y + 0.22"
+            class="pin-num"
+          >
+            {{ pinText(pin) }}
+          </text>
+        </template>
+        <!-- Story 5.4: the instance ref above the body; the part name below
+             it (both toggleable from the settings checkboxes). -->
+        <text v-if="ui.labels.refs" :x="d.labelX" :y="d.labelY" class="comp-label">{{ d.label }}</text>
+        <text v-if="ui.labels.partNames" :x="d.partNameX" :y="d.partNameY" class="part-name">
+          {{ d.partName }}
         </text>
-        <text :x="d.labelX" :y="d.labelY" class="comp-label">{{ d.label }}</text>
       </g>
 
       <!-- pending component ghost following the cursor -->
@@ -817,16 +847,26 @@ const netHi = computed(() => {
   stroke-dasharray: 0.22 0.16;
 }
 
-/* See-through footprints: pins (and their numbers) stay full-colour so
-   they read as coming through the board; outline and label fade. */
+/* See-through footprints: pins (and their labels) stay full-colour so
+   they read as coming through the board; outline and labels fade. */
 .comp.see .outline,
-.comp.see .comp-label {
+.comp.see .comp-label,
+.comp.see .part-name {
   opacity: 0.35;
 }
 
 .comp-label {
   fill: rgba(255, 255, 255, 0.8);
   font-size: 1px;
+  text-anchor: middle;
+  user-select: none;
+}
+
+/* The part name along the bottom edge — a touch smaller than the ref
+   label so the designator stays the primary identifier. */
+.part-name {
+  fill: rgba(255, 255, 255, 0.6);
+  font-size: 0.9px;
   text-anchor: middle;
   user-select: none;
 }

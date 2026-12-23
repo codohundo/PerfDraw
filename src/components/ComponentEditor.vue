@@ -134,8 +134,16 @@ const selectedPoint = computed(() =>
           <section class="props">
             <h3>Properties</h3>
             <label class="field">
-              <span>Name</span>
+              <span>Part Name <span class="req" title="Required">*</span></span>
               <input v-model="editor.draft.name" type="text" placeholder="e.g. 74HC00" />
+            </label>
+            <label class="field">
+              <span>Part Number</span>
+              <input v-model="editor.draft.partNumber" type="text" placeholder="e.g. SN74HC00N" />
+            </label>
+            <label class="field">
+              <span>Part Source</span>
+              <input v-model="editor.draft.partSource" type="text" placeholder="e.g. Digi-Key" />
             </label>
             <label class="field">
               <span>Category</span>
@@ -326,6 +334,12 @@ const selectedPoint = computed(() =>
 .field span {
   color: rgba(255, 255, 255, 0.5);
   font-size: 10px;
+}
+
+/* The mandatory marker beside the part name label. */
+.field .req {
+  color: #e5484d;
+  font-size: 11px;
 }
 
 .field input,

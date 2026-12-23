@@ -63,9 +63,31 @@ export interface ShortcutKeys {
   rotate: string
 }
 
+/**
+ * Which label fields draw on the board. Each is a settings checkbox: the
+ * instance reference designator (Story 5.4), the part name along the bottom
+ * edge, the pin numbers, and the pin names beside them. All on by default.
+ */
+export interface LabelSettings {
+  refs: boolean
+  partNames: boolean
+  pinNumbers: boolean
+  pinNames: boolean
+}
+
+export const DEFAULT_LABELS: LabelSettings = {
+  refs: true,
+  partNames: true,
+  pinNumbers: true,
+  pinNames: true,
+}
+
+export type LabelKey = keyof LabelSettings
+
 interface StoredSettings {
   shiftToHighlight: boolean
   shortcuts: ShortcutKeys
+  labels: LabelSettings
 }
 
 export const DEFAULT_SHORTCUTS: ShortcutKeys = {
@@ -84,6 +106,7 @@ function loadSettings(): StoredSettings {
   const fallback: StoredSettings = {
     shiftToHighlight: false,
     shortcuts: { ...DEFAULT_SHORTCUTS },
+    labels: { ...DEFAULT_LABELS },
   }
   try {
     const raw = localStorage.getItem(SETTINGS_KEY)
@@ -91,6 +114,7 @@ function loadSettings(): StoredSettings {
     const p = JSON.parse(raw) as Partial<StoredSettings> | null
     if (!p || typeof p !== 'object') return fallback
     const s = (p.shortcuts ?? {}) as Partial<ShortcutKeys>
+    const l = (p.labels ?? {}) as Partial<LabelSettings>
     return {
       shiftToHighlight: p.shiftToHighlight === true,
       shortcuts: {
@@ -98,6 +122,12 @@ function loadSettings(): StoredSettings {
         wire: shortcutOr(s.wire, DEFAULT_SHORTCUTS.wire),
         delete: shortcutOr(s.delete, DEFAULT_SHORTCUTS.delete),
         rotate: shortcutOr(s.rotate, DEFAULT_SHORTCUTS.rotate),
+      },
+      labels: {
+        refs: l.refs === undefined ? DEFAULT_LABELS.refs : l.refs === true,
+        partNames: l.partNames === undefined ? DEFAULT_LABELS.partNames : l.partNames === true,
+        pinNumbers: l.pinNumbers === undefined ? DEFAULT_LABELS.pinNumbers : l.pinNumbers === true,
+        pinNames: l.pinNames === undefined ? DEFAULT_LABELS.pinNames : l.pinNames === true,
       },
     }
   } catch {
@@ -273,11 +303,16 @@ export const useUiStore = defineStore('ui', () => {
   // looks these up on every press; the settings section edits them.
   const shortcuts = reactive<ShortcutKeys>({ ...settings.shortcuts })
 
+  // Label checkboxes (settings section): which label fields draw on the
+  // board. Both panes and the component list read these live.
+  const labels = reactive<LabelSettings>({ ...settings.labels })
+
   function saveSettings(): void {
     try {
       const payload: StoredSettings = {
         shiftToHighlight: shiftToHighlight.value,
         shortcuts: { ...shortcuts },
+        labels: { ...labels },
       }
       localStorage.setItem(SETTINGS_KEY, JSON.stringify(payload))
     } catch {
@@ -287,6 +322,12 @@ export const useUiStore = defineStore('ui', () => {
 
   function setShiftToHighlight(on: boolean): void {
     shiftToHighlight.value = on
+    saveSettings()
+  }
+
+  /** Flip one board-label checkbox; both panes redraw immediately. */
+  function setLabelVisible(key: LabelKey, on: boolean): void {
+    labels[key] = on
     saveSettings()
   }
 
@@ -327,5 +368,7 @@ export const useUiStore = defineStore('ui', () => {
     setShiftToHighlight,
     shortcuts,
     setShortcut,
+    labels,
+    setLabelVisible,
   }
 })

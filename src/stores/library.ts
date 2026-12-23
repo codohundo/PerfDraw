@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import manifest from 'virtual:library-manifest'
 import {
   normalizeComponent,
+  partNameOf,
   type LibraryComponent,
   type LibraryFile,
   type LibraryFileComponent,
@@ -175,18 +176,34 @@ export const useLibraryStore = defineStore('library', {
      * status resolves latest-wins. Every imported component becomes an
      * override, so the merged state survives reloads. Components that fail
      * validation (Story 4.1's rules) are rejected with a console warning
-     * (inside normalizeComponent) and counted as invalid. Throws on a
-     * malformed file; the caller reports.
+     * (inside normalizeComponent) and counted as invalid; a missing part name
+     * (mandatory) is rejected into its own list so the caller can report
+     * exactly which components were refused for it. Throws on a malformed
+     * file; the caller reports.
      */
-    importLibrary(text: string): { added: number; updated: number; skipped: number; invalid: number } {
+    importLibrary(text: string): {
+      added: number
+      updated: number
+      skipped: number
+      invalid: number
+      missingName: string[]
+    } {
       const parsed = JSON.parse(text) as LibraryFile
       if (!parsed || !Array.isArray(parsed.components)) {
         throw new Error('That file is not a PerfDraw library (no components list).')
       }
-      const result = { added: 0, updated: 0, skipped: 0, invalid: 0 }
+      const result = { added: 0, updated: 0, skipped: 0, invalid: 0, missingName: [] as string[] }
       const next = [...this.components]
       const byGuid = new Map(next.map((c) => [c.guid, c] as const))
       for (const raw of parsed.components) {
+        // The part name is mandatory: a component missing it is rejected —
+        // and listed separately so the import result can name the culprit.
+        if (partNameOf(raw) === null) {
+          const guid = raw && typeof raw.guid === 'string' && raw.guid ? raw.guid : '(no GUID)'
+          result.missingName.push(guid)
+          result.invalid += 1
+          continue
+        }
         const comp = normalizeComponent(raw)
         if (!comp) {
           result.invalid += 1
