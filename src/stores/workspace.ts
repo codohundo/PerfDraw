@@ -78,25 +78,66 @@ export const useWorkspaceStore = defineStore('workspace', {
       }
     },
 
+    /** Rename a design tab (the inline editor in TabBar). Callers keep an
+     *  empty name out — a tab needs something to read. */
+    renameDesign(id: number, title: string): void {
+      const design = this.designs.find((d) => d.id === id)
+      if (design) design.title = title
+    },
+
     /** The whole workspace as a layout file object (Story 2.1). */
     layoutFile(): LayoutFile {
       return serializeDesigns(this.designs)
     },
 
-    /** Download the workspace as a JSON layout file. */
+    /**
+     * Download the ACTIVE design as a JSON layout file (Story 2.1: one
+     * design per file — the result is still a valid layout file, so Open
+     * layout reads it back). No-ops with no design open; the menu disables
+     * the item in that case.
+     */
     saveToFile(): void {
-      const json = JSON.stringify(this.layoutFile(), null, 2)
+      const design = this.activeDesign
+      if (!design) return
+      const json = JSON.stringify(serializeDesigns([design]), null, 2)
       const blob = new Blob([json], { type: 'application/json' })
       const url = URL.createObjectURL(blob)
       const link = document.createElement('a')
       link.href = url
-      link.download = 'perfdraw-layout.json'
+      link.download = `${design.title.replace(/[^\w-]+/g, '-') || 'design'}-layout.json`
       link.click()
       URL.revokeObjectURL(url)
     },
 
     /**
-     * Replace the workspace with the designs from a layout file.
+     * Add the designs from a layout file as new tabs — an import, not a
+     * replace: open designs stay untouched (Story 2.1). Lands on the first
+     * imported tab so the user sees what came in. Throws if the text is not
+     * a valid PerfDraw layout file.
+     */
+    importDesigns(text: string): number {
+      const file = parseLayoutFile(text)
+      const addedIds: number[] = []
+      for (const d of file.designs) {
+        const id = this.nextId++
+        this.designs.push({
+          id,
+          title: d.title,
+          board: d.board,
+          wires: d.wires,
+          netNames: { ...d.netNames },
+        })
+        addedIds.push(id)
+      }
+      const first = addedIds[0]
+      if (first !== undefined) this.activeId = first
+      return addedIds.length
+    },
+
+    /**
+     * Replace the workspace with the designs from a layout file — the
+     * localStorage restore path (Story 2.3); the File menu's Import
+     * layout uses importDesigns, which adds tabs instead.
      * Throws if the text is not a valid PerfDraw layout file.
      */
     loadLayout(text: string): void {

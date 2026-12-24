@@ -87,10 +87,14 @@ function startEdit(row: CompRow, event: Event): void {
   // replaces. This must NOT run on every re-render (which each keystroke
   // causes, since the save feeds the rows computed): a ref FUNCTION gets
   // re-invoked on re-patch and would re-select the text under the user's
-  // fingers. A plain template ref + nextTick fires exactly once.
+  // fingers. A plain template ref + nextTick fires exactly once. The ref
+  // lives inside the v-for, though, so Vue hands over an array — even
+  // though only one row edits at a time (index [0] is the open editor).
   void nextTick(() => {
-    editInput.value?.focus()
-    editInput.value?.select()
+    const el = editInput.value as HTMLInputElement[] | HTMLInputElement | null
+    const input = Array.isArray(el) ? el[0] : el
+    input?.focus()
+    input?.select()
   })
 }
 

@@ -27,6 +27,7 @@ PerfDraw opens as a tab-based workspace: every tab is an independent **design** 
 board, wires and undo history.
 
 - **File → New design** opens a new tab.
+- Click a tab's name to rename the design; Enter or a click away saves it, Escape cancels.
 - Tabs close with the ✕ on the tab; closing a tab discards its undo history.
 - The workspace (all open tabs) auto-saves to the browser's local storage continuously, so
   closing the tab or the browser never loses work.
@@ -209,8 +210,9 @@ All settings persist across sessions.
 
 - **Auto-save:** the workspace persists to the browser continuously — no manual save needed to
   keep your work.
-- **File → Save layout…** downloads all open designs as `perfdraw-layout.json`.
-- **File → Open layout…** replaces the workspace with a layout file (with confirmation).
+- **File → Export layout…** downloads the active design as its own layout file, named after it
+  (e.g. `Amp-build-layout.json`); other open designs stay in the workspace.
+- **File → Import layout…** adds the file's designs as new tabs — nothing open is replaced.
 - **File → Export net list…** downloads the active design's net list as text.
 - Library persistence is separate: exported library files (or imports) carry your library
   edits; your browser also keeps library changes locally between sessions.

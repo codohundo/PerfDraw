@@ -126,12 +126,33 @@ and the long-standing ones (Shift+wheel rotate/bend, wheel zoom, Escape, Shift+h
 scope). The configurable entries read the live settings, so rebinding a key updates the bar
 immediately.
 
+**Story 1.5 — Renaming a design tab** (implemented)
+As a user, I want to click a design tab's name and type a new one, so that my designs can carry
+real names ("Amp build v2") instead of the generic "Design N" they open with.
+
+Implemented: clicking a tab's title swaps it for an inline editor (the same pattern as the
+component list's instance-name editor, Story 9.5): the tab activates, the full name is selected,
+and typing replaces it. Enter or a click away commits the new title — an empty name reverts to
+the old one, since a tab needs something to read — Escape cancels, and the rename auto-persists
+with the rest of the workspace (Story 2.3). The ✕ close button is untouched, and the board's
+shortcut guard keeps the rename field inert for S/W/D/R and the Ctrl chords.
+
 ### Epic 2 — Document Model & Persistence
 
 **Story 2.1 — Save and load layouts as JSON** (implemented)
 As a user, I want to save my layout as a JSON document (download from the browser) and open it
 again by loading a JSON file, so that my work persists between sessions and can be shared or
 versioned.
+
+Implemented: **File → Export layout…** downloads one design per file — the active tab only, so a
+saved file is that design on its own and the other open tabs stay untouched; the file is named
+after the design (e.g. `Amp-build-layout.json`, spaces and punctuation folded to dashes), and the
+item is disabled while no design is open. **File → Import layout…** adds the file's designs as new
+tabs and lands on the first one — open designs are never replaced, so there is nothing to confirm,
+and a multi-design file imports every tab it carries. The format is unchanged — a
+`perfdraw-layout` JSON document with a `designs` array — so exported files import back cleanly.
+Auto-persist (Story 2.3) keeps saving all open designs to localStorage, unaffected; the
+replace-the-whole-workspace load path survives only for that restore.
 
 **Story 2.3 — Auto-persist with localStorage** (implemented)
 As a user, I want the application to persist the current layout(s) and the in-memory library in
@@ -776,7 +797,11 @@ layer), and clicking a row pins/unpins the component — Ctrl/Cmd-click adds, St
 row is also a Delete target and a multi-selection member, and Delete/undo work unchanged.
 Clicking the row's name (and not elsewhere on the row) swaps it for an inline text editor:
 typing saves the instance name live, Enter or a click away commits, Escape restores the old
-name (Story 5.5) — the press that opens the editor never pins the component.
+name (Story 5.5) — the press that opens the editor never pins the component. Fix riding along:
+the editor's focus-and-select-all on open never actually ran — the input's template ref sits
+inside the row `v-for`, where Vue hands over an array, so the focus call threw and the field
+opened unselected. The ref is now unwrapped to the one open editor; the tab rename (Story 1.5)
+follows the same unwrapping.
 
 **Story 9.6 — Board trimming** (implemented)
 As a user, I want to trim an oversized board down to my design, so that the layout has no wasted

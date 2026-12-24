@@ -124,17 +124,12 @@ async function onFileChosen(event: Event): Promise<void> {
   const file = input.files?.[0]
   if (!file) return
   const text = await file.text()
-  if (
-    workspace.designs.length > 0 &&
-    !window.confirm('Replace the current workspace with the designs from this file?')
-  ) {
-    input.value = ''
-    return
-  }
   try {
-    workspace.loadLayout(text)
+    // Import adds the file's designs as new tabs — nothing open is
+    // replaced, so there is nothing to confirm.
+    workspace.importDesigns(text)
   } catch (err) {
-    window.alert(err instanceof Error ? err.message : 'Could not open that file.')
+    window.alert(err instanceof Error ? err.message : 'Could not import that file.')
   }
   input.value = ''
 }
@@ -150,8 +145,14 @@ async function onFileChosen(event: Event): Promise<void> {
         <button role="menuitem" @click="workspace.addDesign(); close()">
           New design
         </button>
-        <button role="menuitem" @click="save">Save layout…</button>
-        <button role="menuitem" @click="pickFile">Open layout…</button>
+        <button
+          role="menuitem"
+          :disabled="!workspace.activeDesign"
+          @click="save"
+        >
+          Export layout…
+        </button>
+        <button role="menuitem" @click="pickFile">Import layout…</button>
         <button role="menuitem" :disabled="!workspace.activeDesign" @click="exportNetList">
           Export net list…
         </button>
