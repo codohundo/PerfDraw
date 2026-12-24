@@ -33,13 +33,16 @@ board, wires and undo history.
 
 ## The board
 
-The workspace shows the board as two panes stacked vertically: the **top side** and the
+The workspace shows the board as two panes side by side: the **top side** and the
 **bottom side** of the same physical perfboard.
 
 - The grid is a standard 0.1" perfboard pitch; the default board is 27 × 36 pads and grows
   automatically when a component would hang off an edge.
 - The bottom pane is a mirror of the top — it shows how the board looks from underneath, with
   components on the opposite side drawn as faded see-through footprints.
+- The far side is see-through for the mouse, too: its faded wires and package bodies ignore
+  clicks, so near-side copper underneath stays easy to hit. The far side's pins still work —
+  drag one to move that package.
 - **Zoom:** mouse wheel, anchored at the cursor.
 - **Pan:** right-drag. Panning is synchronized between the panes (the bottom pane moves the
   opposite way on screen, staying on the same physical spot).

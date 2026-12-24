@@ -312,6 +312,10 @@ const grabNodes = computed<GrabNode[]>(() => {
   const pins = pinPads.value
   const out: GrabNode[] = []
   for (const w of props.wires) {
+    // The other side's wires are ghosts (Story 8.9): no grab nodes either,
+    // so they never sit on top of — and swallow clicks meant for — the
+    // near side.
+    if (w.side !== mySide) continue
     const pts = wirePoints(w)
     const kinds: Array<'start' | 'end' | 'bend'> =
       pts.length === 3 ? ['start', 'bend', 'end'] : ['start', 'end']
@@ -586,6 +590,7 @@ const netHi = computed(() => {
         :points="w.points"
         :stroke-width="w.hitWidth"
         class="wire-hit"
+        :class="{ see: w.seeThrough }"
         @mouseenter="hoverWire(w.id)"
         @mouseleave="hoverWire(null)"
         @mousedown="onWireMouseDown(w.id, $event)"
@@ -802,6 +807,14 @@ const netHi = computed(() => {
   pointer-events: stroke;
 }
 
+/* Story 8.9: the other side's wires are ghosts for the mouse too — the
+   faded stroke AND its click strip both pass through, so a see-through
+   wire never blocks a near-side wire underneath it. Visuals unchanged. */
+.wire.see,
+.wire-hit.see {
+  pointer-events: none;
+}
+
 .wire-preview polyline {
   fill: none;
   stroke: rgba(255, 255, 255, 0.75);
@@ -875,6 +888,15 @@ const netHi = computed(() => {
 .comp.see .comp-label,
 .comp.see .part-name {
   opacity: 0.35;
+}
+
+/* Story 8.9: …and the other side's package body and labels are ghosts for
+   the mouse: clicks fall through to whatever is beneath (a near-side wire,
+   the board). The pins stay grabbable — dragging a see-through package's
+   pin still moves that package. */
+.comp.see .outline,
+.comp.see text {
+  pointer-events: none;
 }
 
 .comp-label {

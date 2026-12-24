@@ -691,6 +691,20 @@ The toolbar follows: with exactly one wire pinned in select mode, the list area 
 bend order (Manhattan wires only), size and colour, and changing one edits that wire and redraws it
 immediately. With nothing — or a net or component — pinned, Select's list area stays empty (9.2).
 
+**Story 8.9 — The other side doesn't capture the mouse** (implemented)
+As a user, I want the see-through elements on the far side of the board — the faded wires and
+package bodies — to ignore the mouse, so I can click the near-side copper showing through them. The
+far side must keep looking exactly the same, and I must still be able to move far-side packages by
+dragging their pins.
+
+Implemented: in each pane the far side's wires — both the faded stroke and its invisible click
+strip (Epic 8) — and the far side's package bodies, ref/part/pin labels are `pointer-events:
+none`, so presses fall through to whatever is beneath: the near-side wire's hit strip, or the
+board itself. Grab nodes (Story 8.8) are no longer drawn for the far side's wires, so they can't
+sit on top of the near side and swallow presses either. Pins stay fully interactive on both sides
+— pressing a see-through package's pin still drags that package (Story 8.7) — and the joint pins
+of Story 6.5 are untouched. This is purely a hit-testing change: nothing about the rendering moves.
+
 ---
 
 ### Epic 9 — Toolbar
