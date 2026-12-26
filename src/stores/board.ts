@@ -50,6 +50,15 @@ export interface BoardState {
   originX: number
   originY: number
   components: PlacedComponent[]
+  /**
+   * Story 12.1: freeze the board's current size. While true, placing a
+   * component whose pins would land off an edge does NOT grow the board —
+   * the component commits where it was clicked, hanging off the edge.
+   * Explicit resizes (the Story 9.4 size inputs / resize arrows, Story 12.2
+   * presets) still apply — the lock guards automatic growth only. Per
+   * design; false for designs saved before the lock existed.
+   */
+  lockSize: boolean
 }
 
 export const DEFAULT_BOARD_HEIGHT = 27
@@ -62,6 +71,7 @@ export function createDefaultBoard(): BoardState {
     originX: 0,
     originY: 0,
     components: [],
+    lockSize: false,
   }
 }
 

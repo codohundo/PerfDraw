@@ -45,6 +45,8 @@ export function serializeDesigns(
         originX: d.board.originX,
         originY: d.board.originY,
         components: d.board.components.map((c) => ({ ...c })),
+        // Story 12.1: the size lock is part of the board's saved state.
+        lockSize: d.board.lockSize === true,
       },
       wires: d.wires.map((w) => ({ ...w })),
       netNames: { ...(d.netNames ?? {}) },
@@ -83,7 +85,10 @@ function normalizeBoard(raw: unknown): BoardState {
       // defaults to 0, matching the old fixed-at-zero coordinate frame.
       const originX = typeof b.originX === 'number' ? b.originX : 0
       const originY = typeof b.originY === 'number' ? b.originY : 0
-      return { height: b.height, width: b.width, originX, originY, components }
+      // Files saved before the size lock existed have no lockSize; it
+      // defaults to off, matching the old always-expand behaviour.
+      const lockSize = b.lockSize === true
+      return { height: b.height, width: b.width, originX, originY, components, lockSize }
     }
   }
   return createDefaultBoard()

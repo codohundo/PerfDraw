@@ -160,6 +160,12 @@ function onHighlightChange(event: Event): void {
   ui.setShiftToHighlight((event.target as HTMLInputElement).checked)
 }
 
+/** Story 12.1: the size lock is per design — it rides the board into saves. */
+function onLockSizeChange(event: Event): void {
+  const b = board.value
+  if (b) b.lockSize = (event.target as HTMLInputElement).checked
+}
+
 /** Story 1.3: rebind a shortcut; the input snaps back if the pick is invalid. */
 const shortcutRows: Array<{ key: 'select' | 'wire' | 'delete' | 'rotate'; label: string }> = [
   { key: 'select', label: 'Select' },
@@ -364,6 +370,17 @@ function onLabelChange(key: 'refs' | 'partNames' | 'pinNumbers' | 'pinNames', ev
             />
           </div>
           <p class="hint">{{ inches(board.width) }} × {{ inches(board.height) }} · 0.1" pitch</p>
+
+          <!-- Story 12.1: freeze the board at its current size — placing a
+               component off an edge no longer auto-expands the board; the
+               component just hangs off the edge. Explicit resizes still apply. -->
+          <label
+            class="check"
+            title="Freeze the board at its current size: placing a component off an edge no longer grows the board — the component just hangs off the edge"
+          >
+            <input type="checkbox" :checked="board.lockSize" @change="onLockSizeChange" />
+            Lock size
+          </label>
 
           <!-- Story 9.6: resizing — per side, an outward arrow adds one pad
                row/column to that side and an inward arrow removes one (only

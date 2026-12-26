@@ -425,8 +425,10 @@ function placeAt(side: 'top' | 'bottom', event: MouseEvent): void {
   }
   // Story 2.2: one undo entry per placement (refused clicks record nothing).
   history.record(design)
-  // Story 3.3: keep it on the board, growing the board if needed.
-  fitPlacement(design.board, placed, comp)
+  // Story 3.3: keep it on the board, growing the board if needed. Story
+  // 12.1: with the size locked the board never grows — an off-edge placement
+  // still commits, the component just hangs off the edge.
+  if (!design.board.lockSize) fitPlacement(design.board, placed, comp)
   design.board.components.push(placed)
   // Placement is sticky: the component stays on the cursor so the user can
   // place copies until they pick another component or press Escape (which
@@ -1146,6 +1148,9 @@ function onCompDragUp(event: MouseEvent): void {
     ownPinPads.add(`${p.x},${p.y}`)
   }
   if (moveBlocked(placedGeometry(libComp, placed).pins, otherPinPads, ownPinPads)) return
+  // Story 12.1: the size lock only stops the board growing — moving a
+  // component off the edge is always allowed (the board has never expanded
+  // on moves; that is Story 12.9), so nothing extra to check here.
   commitCompDrag(cd, placed)
 }
 

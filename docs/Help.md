@@ -38,7 +38,8 @@ The workspace shows the board as two panes side by side: the **top side** and th
 **bottom side** of the same physical perfboard.
 
 - The grid is a standard 0.1" perfboard pitch; the default board is 27 × 36 pads and grows
-  automatically when a component would hang off an edge.
+  automatically when a component would hang off an edge — unless **Lock size** is checked in
+  Settings, which freezes the board so off-edge placements leave it at its size.
 - The bottom pane is a mirror of the top — it shows how the board looks from underneath, with
   components on the opposite side drawn as faded see-through footprints.
 - The far side is see-through for the mouse, too: its faded wires and package bodies ignore
@@ -194,6 +195,10 @@ The left toolbar has three exclusive modes plus two always-visible lists:
 The Settings mode carries:
 
 - **Board size** — width/height in pads (1–250 per side) with an inch read-out.
+- **Lock size** — freezes the board at its current size: with the box checked, placing a
+  component off an edge no longer grows the board — the component just hangs off the edge
+  where you clicked. Explicit resizes (the size inputs and Resize arrows) still apply.
+  Per design, and saved with the design.
 - **Resize** — per-side arrows add/remove one unused pad row/column, plus **Shrink to fit**,
   which trims the board flush around the design.
 - **Appearance** — "Shift to highlight" (hover scope flip).

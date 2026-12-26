@@ -990,6 +990,160 @@ for their own tab-switching and may not yield them to the page.)
 
 ---
 
+### Epic 12 — Phase 2: Board Configuration & Multiple Boards
+
+Phase 2 stops treating "the board" as a fixed 0.1" rectangle and starts treating it as a
+configurable object: its size can be frozen or picked from real-board presets, its border,
+hole spacing and pad sides can be configured, a design can hold more than one board, and
+non-rectangular layouts like solderless breadboards become drawable.
+
+**Story 12.1 — Lock the board size** (implemented)
+As a user, I want a checkbox in the settings section that fixes the board at its current
+size, so that placing a component near an edge no longer auto-expands the board (Story
+3.3). While locked, an off-edge placement is NOT refused — the component commits exactly
+where it was clicked, hanging off the edge — the board simply does not grow. Occupied-pad
+refusals (Story 5.3) are unaffected. Moving components is unaffected too: moves never
+grew the board anyway (making them expand it is Story 12.9). The checkbox lives with the
+other settings (Story 9.4), persists across sessions, and is per design — a locked board
+belongs to that design, not the app. (Promoted from the Future Ideas note of the same
+name; that note is now this story.)
+
+Implemented: the lock is a `lockSize` flag on the board itself — saved with the design
+(layout file + localStorage, defaulted to off for designs saved before it existed), so it
+is per design and travels with exports. A "Lock size" checkbox sits under the board-size
+inputs in the Settings section. Enforcement is one condition in the placement path: with
+the lock on, the placement skips `fitPlacement` (Story 3.3's auto-expansion) — the
+component commits where it was clicked, hanging off the edge, and the board keeps its
+dimensions. Nothing else changed: occupied-pad refusals still refuse, moves commit where
+dropped as before (moves never expanded the board — that is Story 12.9), and explicit
+resizes (size inputs, resize arrows, later presets) apply while locked, per the story.
+An earlier iteration refused off-edge placements and moves while locked; the user revised
+the policy before commit — placing and moving off the board stay allowed, only the
+automatic growth stops.
+
+**Story 12.2 — Board size presets** (not implemented)
+As a user, I want a selection of board-size presets in the settings section, so that I can
+start from a real board I own instead of typing pad counts. The first presets:
+
+- 6" × 4" perfboard — 56 × 36 pads
+- 4" × 3" perfboard — 36 × 26 pads
+- 30 cm × 20 cm perfboard — 114 × 77 pads
+
+The pad counts are the accurate ones, taken from measuring real boards: the quoted physical
+sizes are the boards' overall dimensions, which include a border whose width differs between
+boards — so the presets store pad counts only, and the inch/cm read-outs (Story 9.4) show
+the pads' extent, not the physical board size. Picking a preset sets the active design's
+board size (one undo entry, like the Story 9.4 size inputs); with size lock on (Story 12.1)
+a preset that would shrink the board still applies — locking guards against *automatic*
+growth, not an explicit resize. The preset list is extensible; more real boards get added
+as entries, not as new stories.
+
+**Story 12.3 — Configurable border size** (not implemented)
+As a user, I want to configure the border around the pad grid, so that the board draws its
+unused margin the way the physical board looks — some boards carry a wide unused rim and
+some almost none. The border is the empty margin drawn around the pad field, in pad pitches,
+per side or uniform; it affects rendering and the board's drawn extent only — pad
+coordinates, snapping and auto-expansion (Story 3.3) are unchanged, and a preset's border
+(Story 12.2) is just the starting value the user can then tune. Defaults keep today's
+look, so existing designs render identically.
+
+**Story 12.4 — Configurable hole spacing** (not implemented)
+As a user, I want to set the board's hole spacing (pad pitch), so that the board can state
+the grid it really is — some perfboards use 0.2" or metric pitches, not just 0.1". Pitch is
+a per-board property with 0.1" as the default; the size inputs, presets, inch read-out,
+snapping, placement and component library geometry all resolve through it. This is the
+generalization the Future Ideas notes "Configurable units"/"Configurable board pitch"
+sketched; those notes are now this story. Saved data stays readable: designs without a
+stored pitch load as 0.1", exactly like today.
+
+**Story 12.5 — Which sides have pads** (not implemented)
+As a user, I want checkboxes for the top and bottom sides specifying which sides of the
+board carry pads, so that single-sided boards draw (and wire) the way they really are.
+Both checked is today's behaviour and the default; with one side unchecked the board
+draws a plain body on that side — no pads — and pads, pins and wires cannot attach there.
+A design saved before this existed loads with both sides on. Per-board setting, saved with
+the design.
+
+**Story 12.6 — Multiple boards in one design** (not implemented)
+As a user, I want a design to hold more than one board, so that a project like a main
+board plus a daughter board lives in one design instead of two. Each board keeps its own
+pad grid, size and configuration (Stories 12.1–12.5) and its own contents — placed
+components, wires, nets — while the design keeps the shared things: net names, tab title,
+undo history. The design document format gains a boards array with a defensive parse: a
+v1 file with no boards field loads as today's single board, and old versions never read
+new fields they don't know. How boards are displayed side by side, and how wires may
+connect between them (the Future Ideas note "Wire board to board"), are out of scope here
+and get their own stories later.
+
+**Story 12.7 — Multi-board config UI** (not implemented)
+As a user, I want a configuration UI for a design's boards — so that I can add a board,
+remove one, and pick which board I am working on, and each board's settings (size, lock,
+border, pitch, pad sides) are reachable. A board selector (tabs or a list) chooses the
+active board; the settings section edits that board's configuration; adding a board starts
+it at the defaults (or a preset, Story 12.2). Removing a board is destructive and asks for
+confirmation. The UI follows the established patterns — the tab bar for selection, the
+toolbar settings section for configuration — and pairs with Story 12.6's data model.
+
+**Story 12.8 — Solderless breadboard layouts** (not implemented)
+As a user, I want to lay out a solderless breadboard in PerfDraw — the two common sizes:
+**full-size** (830 tie points; roughly 6.5" × 2.2" / 165 × 55 mm, 63 columns of tie-point
+rows split by the centre channel, plus power buses along both long edges) and
+**half-size** (400 tie points, the MB-102 style; the same layout at about half the
+columns, roughly 3.3" × 1.7" / 84 × 44 mm) — so that breadboard prototypes can be drawn
+and wired alongside perfboards. A breadboard is not a plain pad rectangle: its tie points
+come in connected strips of five (a column's a–e and f–j rows are each one node), the two
+banks are separated by the centre channel sized to straddle a DIP, and the power buses run
+in groups of five along the edges — so this story will need a board-template notion (the
+Future Ideas note "Board templates") that supplies the pad grid *and* the built-in
+connections, plus rendering for the channels and bus markings.
+
+Decided (approach): the breadboard's connectivity is **not** faked with wires — a full-size
+board would drag ~140+ wires into every design, net list and undo history, and each would
+be deletable like any wire. Instead the board template carries **internal connections**:
+lists of pad coordinates that are always one node (each tie-point strip of five, each bus
+group). `computeNets` (Story 7.1) takes those groups and unions their pad clusters up
+front — the same union-find the wires already use — so a wire or component pin landing
+anywhere in a strip or bus joins that net automatically, and the net list, naming, filter,
+highlighting and export all understand breadboards through the one shared net computation
+with no further changes. Perfboards simply have no internal connections.
+
+Decided (empty strips in the net list): the net-list filter (Story 7.5) grows this case —
+with the checkbox checked, a net that consists *only* of untouched template copper (an
+empty strip, bus or bare pins with no wires) is hidden; the moment a wire or placed pin
+solders into it, it appears. **The filter checkbox defaults to checked** (it was
+session-only and unchecked before; it now also persists like the other settings).
+
+Decided (geometry — stored templates): both sizes stay on the 0.1" grid, and the template
+is **stored data** — bundled template files listing every hole's coordinates plus the
+internal-connection groups, generated by a repo script (the `scripts/` pattern), not a
+parameterized generator or hard-coded constants. The row layout across the board's width
+is 20 rows: **2 bus rows, 2-row gap, 5 tie rows, 2-row centre gap, 5 tie rows, 2-row gap,
+2 bus rows**. Along the length, the **full-size is 63 columns** and the **half-size
+(MB-102 style) 31 columns**. Bus rails run in groups of five with gaps between groups;
+the exact group positions are finalised against a real board when the templates are
+generated, the same measurement discipline as the Story 12.2 presets.
+
+Decided (order): **breadboards come first**, as a board template on today's single-board
+design. Multi-board (Stories 12.6/12.7) comes later; its boards array simply wraps the
+existing board, so landing 12.8 first costs no rework.
+
+Decided (bus groups): **fixed per template** — users cannot merge, split or bridge bus
+groups in the UI. The common real-world case still works without editing: a short wire
+drawn across a gap solders into both neighbouring groups and the union-find merges them
+into one net. Revisit only if the rare cut-rail case actually comes up.
+
+**Story 12.9 — Moving a component off the board expands it** (not implemented)
+As a user, I want that when I drag a placed component and drop it partly or fully off the
+edge of the board, the board auto-expands to fit it — exactly as if I had placed it there
+as a new component (Story 3.3) — so that growing a layout by moving parts doesn't require
+resizing the board by hand first. The drop is refused, as today, when any of the component's
+pins would land on another component's pin; only the board's edge is what changes. With the
+size lock on (Story 12.1) the board stays put — an off-edge move commits with the component
+hanging off, exactly like a locked placement. The expansion is part of the same undo entry
+as the move, so one Ctrl+Z puts the component back and the board back together.
+
+---
+
 ## Technical Notes
 
 - **Hosting:** development may use a dev server, but the app must be testable from plain static
@@ -1011,9 +1165,7 @@ for their own tab-switching and may not yield them to the page.)
 ## Future Ideas (not planned for v1)
 
 - Electrical rule checking (e.g., short detection) — no plan at this time.
-- Lock the board size: a user-facing option to freeze the board's current dimensions so placement
-  no longer auto-expands it (pins placed off the edge would be rejected or clamped instead). Pairs
-  naturally with the explicit board-size settings in Story 9.4.
+- ~~Lock the board size~~ — promoted to Epic 12 (Story 12.1).
 - Configurable label orientation/placement in the component editor — the author of a part picks
   where (and which way up) the reference designator and part name sit on the body, instead of
   every part inheriting the fixed top/bottom-edge anchoring of Story 9.7. (Pin number/name
@@ -1024,16 +1176,14 @@ for their own tab-switching and may not yield them to the page.)
 - Show the board's physical size — the pad count is known and the pitch is fixed at 0.1", but the
   design never states its real-world dimensions; surface them (e.g. in the board label or settings)
   alongside the inch read-out of Story 9.4.
-- Configurable units — pad pitch is hard-wired at 0.1" throughout the geometry; making the unit a
-  setting (pitch, plus display units like mm) would open the door to other grid families.
-- Configurable board pitch — the generalization of the above: per-board pitch rather than a global
-  constant, so a design can state what grid it uses.
+- Configurable units — partially covered by Story 12.4 (per-board pitch); display units like mm
+  remain open.
+- ~~Configurable board pitch~~ — promoted to Epic 12 (Story 12.4).
 - Board templates (e.g. breadboard) — predefined pad layouts beyond the plain perfboard rectangle:
-  breadboard rails and tie points, stripboard breaks, custom footprints. Templates would supply the
-  pad grid (and possibly occupancy rules) a design starts from, instead of every board being a
-  blank 0.1" rectangle.
-- Multi-board design — a design currently owns exactly one board; a project should be able to hold
-  several boards (e.g. a main board plus a daughter board), each with its own pane/tab.
+  stripboard breaks, custom footprints. The breadboard case is now Epic 12 (Story 12.8); the rest
+  stays here — templates would supply the pad grid (and possibly occupancy rules) a design starts
+  from, instead of every board being a blank 0.1" rectangle.
+- ~~Multi-board design~~ — promoted to Epic 12 (Stories 12.6/12.7).
 - Wire board to board — off-board connections between boards of one design: named harness/cable
   endpoints on each board that join into nets spanning the boards, so a wire leaving board A can be
   tracked to its mate on board B. Natural partner of multi-board design.
