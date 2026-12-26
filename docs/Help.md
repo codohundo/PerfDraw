@@ -195,6 +195,9 @@ The left toolbar has three exclusive modes plus two always-visible lists:
 The Settings mode carries:
 
 - **Board size** — width/height in pads (1–250 per side) with an inch read-out.
+- **Preset** — pick a real board (6" × 4" → 56 × 36 pads, 4" × 3" → 36 × 26, 30 cm × 20 cm →
+  114 × 77) and the board resizes to it in one undoable step. The pad counts were measured
+  from physical boards; the quoted sizes include each board's border, which varies.
 - **Lock size** — freezes the board at its current size: with the box checked, placing a
   component off an edge no longer grows the board — the component just hangs off the edge
   where you clicked. Explicit resizes (the size inputs and Resize arrows) still apply.

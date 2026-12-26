@@ -85,6 +85,39 @@ const MAX_BOARD = 250
 
 const board = computed(() => workspace.activeDesign?.board ?? null)
 
+/**
+ * Story 12.2: real-board presets. The pad counts are the accurate numbers,
+ * taken from measuring physical boards — the quoted physical sizes include a
+ * border whose width differs between boards, so the presets store pad counts
+ * only. The list is extensible: more boards are entries, not new stories.
+ */
+const BOARD_PRESETS: Array<{ label: string; width: number; height: number }> = [
+  { label: '6" × 4" — 56 × 36 pads', width: 56, height: 36 },
+  { label: '4" × 3" — 36 × 26 pads', width: 36, height: 26 },
+  { label: '30 cm × 20 cm — 114 × 77 pads', width: 114, height: 77 },
+]
+
+/**
+ * Apply the picked preset as one undo entry (like the size inputs). The
+ * select resets to its placeholder afterwards — a preset is an action, not a
+ * standing value, since the board can be edited away from it. Works while
+ * the size is locked: the lock guards automatic growth, not explicit resizes.
+ */
+function onPresetChange(event: Event): void {
+  const input = event.target as HTMLSelectElement
+  const preset = BOARD_PRESETS.find((p) => p.label === input.value)
+  input.value = ''
+  const b = board.value
+  const design = workspace.activeDesign
+  if (!preset || !b || !design) return
+  const width = Math.min(MAX_BOARD, preset.width)
+  const height = Math.min(MAX_BOARD, preset.height)
+  if (width === b.width && height === b.height) return
+  useHistoryStore().record(design)
+  b.width = width
+  b.height = height
+}
+
 // Story 9.6: board trimming lives with the board-size inputs.
 const edits = useDesignEdits()
 
@@ -370,6 +403,21 @@ function onLabelChange(key: 'refs' | 'partNames' | 'pinNumbers' | 'pinNames', ev
             />
           </div>
           <p class="hint">{{ inches(board.width) }} × {{ inches(board.height) }} · 0.1" pitch</p>
+
+          <!-- Story 12.2: real-board presets — pick one, the board resizes. -->
+          <div class="group">
+            <span class="group-label">Preset</span>
+            <select
+              class="size-input preset-input"
+              title="Start from a real board: the preset sets the board size in pads"
+              @change="onPresetChange"
+            >
+              <option value="">Choose a board preset…</option>
+              <option v-for="p in BOARD_PRESETS" :key="p.label" :value="p.label">
+                {{ p.label }}
+              </option>
+            </select>
+          </div>
 
           <!-- Story 12.1: freeze the board at its current size — placing a
                component off an edge no longer auto-expands the board; the
@@ -689,6 +737,16 @@ function onLabelChange(key: 'refs' | 'partNames' | 'pinNumbers' | 'pinNames', ev
 
 .check input {
   accent-color: #7896ff;
+}
+
+/* Story 12.2: the preset select reuses .size-input's chrome. */
+.preset-input {
+  appearance: auto;
+}
+
+.preset-input option {
+  background: #2b2b33;
+  color: rgba(255, 255, 255, 0.85);
 }
 
 .hint {

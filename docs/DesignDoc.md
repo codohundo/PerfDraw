@@ -1021,7 +1021,7 @@ An earlier iteration refused off-edge placements and moves while locked; the use
 the policy before commit — placing and moving off the board stay allowed, only the
 automatic growth stops.
 
-**Story 12.2 — Board size presets** (not implemented)
+**Story 12.2 — Board size presets** (implemented)
 As a user, I want a selection of board-size presets in the settings section, so that I can
 start from a real board I own instead of typing pad counts. The first presets:
 
@@ -1037,6 +1037,14 @@ board size (one undo entry, like the Story 9.4 size inputs); with size lock on (
 a preset that would shrink the board still applies — locking guards against *automatic*
 growth, not an explicit resize. The preset list is extensible; more real boards get added
 as entries, not as new stories.
+
+Implemented: a "Preset" dropdown sits under the size inputs in the Settings section, with
+the three presets above as options and a "Choose a board preset…" placeholder. Picking one
+clamps to the 250-pad sanity bound, applies width and height to the active design as a
+single history entry (nothing recorded when the board already matches), and the dropdown
+snaps back to its placeholder — a preset is an action, not a standing value, since the
+board can be edited away from it. Works while the size is locked, per the story. The
+preset list is a plain array in the toolbar component; adding a board is one entry.
 
 **Story 12.3 — Configurable border size** (not implemented)
 As a user, I want to configure the border around the pad grid, so that the board draws its
