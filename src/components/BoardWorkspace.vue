@@ -8,6 +8,7 @@ import {
   lowestPinOffset,
   moveBlocked,
   placedGeometry,
+  sideHasPads,
   type PlacedComponent,
   type Rotation,
 } from '../stores/board'
@@ -393,6 +394,9 @@ function placeAt(side: 'top' | 'bottom', event: MouseEvent): void {
   const comp = library.pendingComponent
   const design = workspace.activeDesign
   if (!comp || !design) return
+  // Story 12.5: a side without pads takes no placements — the click does
+  // nothing and the part stays pending, like any refused placement.
+  if (!sideHasPads(design.board, side)) return
   // The ghost normally tracks the cursor; fall back to the click point so
   // placement never depends on a mousemove having happened.
   const spot = ghost[side] ?? pointFromEvent(side, event)
@@ -599,6 +603,9 @@ function commitSegment(to: GhostSpot, via: boolean): void {
 }
 
 function wireClick(side: 'top' | 'bottom', event: MouseEvent): void {
+  // Story 12.5: the padless side is the wiring side of a single-sided board
+  // — wires draw and connect to pins there exactly as on the pad side; only
+  // the holes are missing.
   const spot = wireCursor.value ?? pointFromEvent(side, event)
   const from = wireFrom.value
   if (!from) {
@@ -1249,6 +1256,8 @@ onBeforeUnmount(() => {
           :origin-x="board.originX"
           :origin-y="board.originY"
           :border="board.border"
+          :has-pads="board.padsTop"
+          :show-holes="board.showHoles"
           :mirror="false"
           :view-box="viewBoxFor('top')"
           label="Top side"
@@ -1279,6 +1288,8 @@ onBeforeUnmount(() => {
           :origin-x="board.originX"
           :origin-y="board.originY"
           :border="board.border"
+          :has-pads="board.padsBottom"
+          :show-holes="board.showHoles"
           :mirror="true"
           :view-box="viewBoxFor('bottom')"
           label="Bottom side"

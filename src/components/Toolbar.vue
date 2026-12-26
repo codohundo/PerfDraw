@@ -200,6 +200,18 @@ function onLockSizeChange(event: Event): void {
   if (b) b.lockSize = (event.target as HTMLInputElement).checked
 }
 
+/** Story 12.5: which sides of the board carry pads; per design, saved with it. */
+function onPadsChange(side: 'padsTop' | 'padsBottom', event: Event): void {
+  const b = board.value
+  if (b) b[side] = (event.target as HTMLInputElement).checked
+}
+
+/** Story 12.5 follow-up: master toggle for rendering the pad holes; per design. */
+function onShowHolesChange(event: Event): void {
+  const b = board.value
+  if (b) b.showHoles = (event.target as HTMLInputElement).checked
+}
+
 /**
  * Story 12.4: the board's hole spacing in inches. Geometry stays in pad
  * pitches, so this drives the physical read-outs and records what grid the
@@ -521,6 +533,41 @@ function onLabelChange(key: 'refs' | 'partNames' | 'pinNumbers' | 'pinNames', ev
               />
               <span></span>
             </div>
+          </div>
+
+          <!-- Story 12.5 follow-up: master toggle for the BLACK drill holes
+               (the dark dots), on both sides. The golden pad rings are a
+               separate thing, controlled per side by the Pads boxes below. -->
+          <label
+            class="check"
+            title="Render the black drill holes on both sides. Uncheck to hide them everywhere — the golden pads stay, filled in where they are on"
+          >
+            <input type="checkbox" :checked="board.showHoles" @change="onShowHolesChange" />
+            Render holes
+          </label>
+
+          <!-- Story 12.5: which sides carry the GOLDEN pads (the copper
+               rings) — this also decides where parts may be placed. The black
+               holes are governed separately by the "Render holes" toggle
+               above. -->
+          <div class="group">
+            <span class="group-label">Pads</span>
+            <label class="check">
+              <input
+                type="checkbox"
+                :checked="board.padsTop"
+                @change="onPadsChange('padsTop', $event)"
+              />
+              Top side
+            </label>
+            <label class="check">
+              <input
+                type="checkbox"
+                :checked="board.padsBottom"
+                @change="onPadsChange('padsBottom', $event)"
+              />
+              Bottom side
+            </label>
           </div>
 
           <!-- Story 12.1: freeze the board at its current size — placing a

@@ -1097,13 +1097,51 @@ bundled, imported and stored overrides), the editor's empty draft sets it, and e
 carry it; nothing reads it yet except storage, by design — Stories 12.10/12.11 give it
 consumers.
 
-**Story 12.5 — Which sides have pads** (not implemented)
+**Story 12.5 — Which sides have pads** (implemented)
 As a user, I want checkboxes for the top and bottom sides specifying which sides of the
-board carry pads, so that single-sided boards draw (and wire) the way they really are.
-Both checked is today's behaviour and the default; with one side unchecked the board
-draws a plain body on that side — no pads — and pads, pins and wires cannot attach there.
-A design saved before this existed loads with both sides on. Per-board setting, saved with
-the design.
+board carry pads, so that single-sided boards draw (and wire) the way they really are. A
+"pad" here is the golden copper ring; the black drill hole is a separate thing (see the
+Render-holes follow-up below). Both side boxes checked is the default and the double-sided
+look. With one side unchecked, that side loses its golden rings — but pins, parts, wires
+and labels all still draw, and copper connects to pins on both sides exactly as before, so
+the normal use is parts placed on the pad side and wiring run on the other side, which is
+what makes single-sided boards usable for that style of design. Component placement needs a
+pad: a placement click on a padless side is refused (the part stays pending, like any
+refused placement), and wiring connects through pins and auto-placed joint pins rather than
+through pads there. A design saved before this existed loads with both sides on. Per-board
+setting, saved with the design.
+
+A follow-up checkbox, **Render holes** (on by default), is the master toggle for the black
+drill holes, on both sides, independently of the golden rings. The two switches combine per
+pad: ring + hole draws the classic gold ring round a dark centre; ring with the hole off
+draws the golden pad filled in (solid copper, no black dot); hole with the ring off draws
+just the black dot; neither draws nothing. This gives a quick way to hide the hole grid, or
+to show a pad side without copper rings, without touching the other switch.
+
+Implemented: `padsTop` / `padsBottom` on the board (default true both), saved with the
+design; files without the fields load with both sides on — only an explicit false turns a
+side off. A "Pads" group with the two checkboxes sits above Lock size in the Settings
+section. Each side's box drives that pane's golden-ring rendering and the placement rule:
+the single enforcement point is the placement path (a padless side has no pad, so a
+through-hole part cannot land there); wire clicks, vias, taps into existing wires and pin
+dragging all work on a padless side unchanged, and net tracking needs no changes — it
+already unions wire ends with the pins soldered at their coordinates, pad or not. Toggling
+is a configuration act, not an edit: no history entry, and existing copper is never touched.
+
+The Render-holes toggle is a `showHoles` field on the board (default true), saved with the
+design; files without it load with holes on — only an explicit false hides them. A
+"Render holes" checkbox sits directly above the Pads group. It is passed to both panes and
+governs only the black drill holes. The pad mark is drawn as two independent pieces so the
+switches (and the sizes) stay apart: the golden ring follows the side's box — hollow
+(`.pad-ring`) when the holes are on, solid copper (`.pad-solid`) when they are off — and
+the black hole is a separate circle (`.pad-hole`) drawn over the ring centre or alone on a
+padless side. The hole is deliberately smaller than the pad: its radius is 60% of the pad's
+(`HOLE_RADIUS = PAD_RADIUS * 0.6`), and the ring is re-sized to match — its inner edge is
+pulled in to meet the hole exactly (no board showing between the dot and the copper) while
+its outer edge keeps the pad's original footprint, so the copper reads as a proper annulus
+around a compact drill hole and a placed pin (slightly larger than the hole) still covers
+it cleanly. Placement still reads only the pad-side boxes, so a board can show holes on a
+side while refusing placements there if that side's pad box is off.
 
 **Story 12.6 — Multiple boards in one design** (not implemented)
 As a user, I want a design to hold more than one board, so that a project like a main

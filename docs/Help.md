@@ -202,6 +202,17 @@ The Settings mode carries:
   arranged in a diamond (top above, left/right in the middle, bottom below). Default 1.5, the
   classic look; 0 for boards with pads right at the edge. Purely visual — pads, snapping and
   auto-expansion are unaffected.
+- **Render holes** — master toggle for the board's black drill holes (on by default), on
+  both sides, independent of the golden pads. The holes are compact dark dots — 60% of the
+  pad's width — so the golden ring reads clearly around each one. Checked, the holes draw;
+  unchecked, they are hidden everywhere. Parts, pins, wires and labels draw either way.
+- **Pads** — which sides carry the golden copper rings (both on by default, the double-sided
+  look). A side's box draws that side's golden rings and decides where components may be
+  placed: uncheck a side for a single-sided board and placements on that side are refused,
+  while parts, pins, wires and labels keep drawing and connecting, so the usual pattern is
+  parts on the pad side and wiring on the other side. The two switches combine per pad:
+  ring + hole is the classic gold ring round a dark centre; ring with holes off is a solid
+  golden pad; hole with the ring off is just the black dot; neither draws nothing.
 - **Lock size** — freezes the board at its current size: with the box checked, placing a
   component off an edge no longer grows the board — the component just hangs off the edge
   where you clicked. Explicit resizes (the size inputs and Resize arrows) still apply.

@@ -56,6 +56,11 @@ export function serializeDesigns(
         border: { ...d.board.border },
         // Story 12.4: the board's hole spacing is part of its saved state.
         pitch: d.board.pitch,
+        // Story 12.5: which sides carry pads.
+        padsTop: d.board.padsTop,
+        padsBottom: d.board.padsBottom,
+        // Story 12.5 follow-up: whether the pad holes render at all.
+        showHoles: d.board.showHoles,
         // Story 12.1: the size lock is part of the board's saved state.
         lockSize: d.board.lockSize === true,
       },
@@ -131,6 +136,12 @@ function normalizeBoard(raw: unknown): BoardState {
         typeof b.pitch === 'number' && Number.isFinite(b.pitch) && b.pitch > 0
           ? b.pitch
           : DEFAULT_BOARD_PITCH
+      // Files saved before pad-side settings existed had both sides; only
+      // an explicit false turns a side off. Same for the holes toggle: it
+      // defaults on, only an explicit false hides the holes.
+      const padsTop = b.padsTop !== false
+      const padsBottom = b.padsBottom !== false
+      const showHoles = b.showHoles !== false
       return {
         height: b.height,
         width: b.width,
@@ -139,6 +150,9 @@ function normalizeBoard(raw: unknown): BoardState {
         components,
         border,
         pitch,
+        padsTop,
+        padsBottom,
+        showHoles,
         lockSize,
       }
     }

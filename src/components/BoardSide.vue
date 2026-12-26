@@ -41,6 +41,20 @@ const props = defineProps<{
   originY: number
   /** Story 12.3: empty margin around the pad field, in pad pitches, per side. */
   border: BoardBorder
+  /**
+   * Story 12.5: whether THIS side carries the golden pad ring. The top pane
+   * passes board.padsTop, the bottom board.padsBottom. This controls only the
+   * golden ring rendering (and, in the workspace, where parts may be placed) —
+   * never the black hole, which is governed globally by `showHoles`.
+   */
+  hasPads: boolean
+  /**
+   * Story 12.5 follow-up: whether the black drill holes render on this pane.
+   * Driven by the board's master "render holes" toggle — when on, holes draw
+   * on both sides; when off, nowhere. Purely visual: pins, parts, wires and
+   * labels draw either way.
+   */
+  showHoles: boolean
   mirror: boolean
   viewBox: string
   label: string
@@ -97,6 +111,29 @@ const pads = computed(() => {
   }
   return list
 })
+
+/**
+ * Story 12.5: the pad mark is drawn as two independent pieces so the golden
+ * ring and the black drill hole can be switched (and sized) apart — the ring
+ * follows this side's `hasPads`, the hole the global `showHoles`:
+ *   ring + hole  -> hollow gold ring + a smaller dark dot in the centre
+ *   ring, no hole -> a solid golden pad (filled in, no black dot)
+ *   hole, no ring -> just the dark dot
+ *   neither      -> nothing draws
+ */
+const PAD_RADIUS = 0.3
+/** The black drill hole, at 60% of the pad's radius. */
+const HOLE_RADIUS = PAD_RADIUS * 0.6
+/**
+ * The golden ring's outer edge keeps the pad's original footprint (the old
+ * 0.3 radius plus half the old 0.12 stroke). Its inner edge is pulled in to
+ * MEET the hole exactly, so no board shows between the dot and the copper. A
+ * stroke of width W centred on radius R spans [R - W/2, R + W/2]; solving for
+ * inner = HOLE_RADIUS and outer = PAD_OUTER_RADIUS gives the two below.
+ */
+const PAD_OUTER_RADIUS = PAD_RADIUS + 0.06
+const PAD_RING_RADIUS = (PAD_OUTER_RADIUS + HOLE_RADIUS) / 2
+const PAD_RING_STROKE = PAD_OUTER_RADIUS - HOLE_RADIUS
 
 /**
  * Physical x → this pane's display x. The bottom pane mirrors around the
@@ -575,7 +612,33 @@ const netHi = computed(() => {
         :height="height - 1 + props.border.top + props.border.bottom"
         rx="0.8"
       />
-      <circle v-for="pad in pads" :key="`${pad.x}-${pad.y}`" :cx="pad.x" :cy="pad.y" r="0.3" class="pad" />
+      <!-- Story 12.5: the pad marks, drawn as two independent pieces. The
+           golden ring follows this side's pad setting — hollow when the holes
+           are on (the dark dot fills the centre), solid copper when they are
+           off (a filled-in pad). The black drill hole follows the global
+           "render holes" toggle, at HOLE_RADIUS (60% of the pad). Pins, parts,
+           wires and labels draw regardless. -->
+      <template v-if="hasPads">
+        <circle
+          v-for="pad in pads"
+          :key="`p${pad.x}-${pad.y}`"
+          :cx="pad.x"
+          :cy="pad.y"
+          :r="PAD_RING_RADIUS"
+          :stroke-width="PAD_RING_STROKE"
+          :class="showHoles ? 'pad-ring' : 'pad-solid'"
+        />
+      </template>
+      <template v-if="showHoles">
+        <circle
+          v-for="pad in pads"
+          :key="`h${pad.x}-${pad.y}`"
+          :cx="pad.x"
+          :cy="pad.y"
+          :r="HOLE_RADIUS"
+          class="pad-hole"
+        />
+      </template>
 
       <!-- wires: solid on their own side, faded see-through on the other -->
       <polyline
@@ -784,10 +847,29 @@ const netHi = computed(() => {
   stroke-width: 0.15;
 }
 
-.pad {
-  fill: #101410;
+/* Story 12.5: the golden pad ring with the holes on — a hollow copper ring;
+   the dark drill hole is a separate, smaller circle drawn on top (pad-hole).
+   The radius and stroke width are bound from the script (PAD_RING_RADIUS /
+   PAD_RING_STROKE) so the ring's inner edge meets the hole exactly; the width
+   is deliberately NOT set here, or CSS would override the bound value. */
+.pad-ring {
+  fill: none;
   stroke: #b87333;
-  stroke-width: 0.12;
+}
+
+/* Story 12.5: the golden pad with the hole switched off — the same footprint
+   as the ring but filled in with copper: a solid golden pad, no black dot.
+   Radius/stroke width bound from the script, as above. */
+.pad-solid {
+  fill: #b87333;
+  stroke: #b87333;
+}
+
+/* Story 12.5: the black drill hole — its own circle at HOLE_RADIUS (60% of
+   the pad), drawn over the ring centre or alone on a padless side. */
+.pad-hole {
+  fill: #101410;
+  stroke: none;
 }
 
 /* Wires (Epic 6): stroke colour/width come from the wire itself; the

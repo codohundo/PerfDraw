@@ -60,6 +60,23 @@ export interface BoardState {
   /** Story 12.4: the board's hole spacing (pad pitch) in inches; default 0.1. */
   pitch: number
   /**
+   * Story 12.5: which sides of the board carry pads. Both true is the
+   * default (today's behaviour); a false side draws a plain body with no
+   * pads, and pads, pins and wires cannot attach there — placements and
+   * wire clicks on that side are refused. Per design; true for designs
+   * saved before the setting existed.
+   */
+  padsTop: boolean
+  padsBottom: boolean
+  /**
+   * Master display toggle for the pad holes (follow-up to Story 12.5): on
+   * (default) holes render on BOTH sides regardless of the pad-side
+   * settings; off hides them everywhere. Purely visual — the pad sides still
+   * decide where parts may be placed. True for designs saved before it
+   * existed.
+   */
+  showHoles: boolean
+  /**
    * Story 12.1: freeze the board's current size. While true, placing a
    * component whose pins would land off an edge does NOT grow the board —
    * the component commits where it was clicked, hanging off the edge.
@@ -108,8 +125,19 @@ export function createDefaultBoard(): BoardState {
     components: [],
     border: defaultBorder(),
     pitch: DEFAULT_BOARD_PITCH,
+    padsTop: true,
+    padsBottom: true,
+    showHoles: true,
     lockSize: false,
   }
+}
+
+/** Story 12.5: whether one side of the board carries pads. */
+export function sideHasPads(
+  board: BoardState,
+  side: BoardSide,
+): boolean {
+  return side === 'top' ? board.padsTop : board.padsBottom
 }
 
 /** Rotate a point about the component origin by quarter-turns. */
