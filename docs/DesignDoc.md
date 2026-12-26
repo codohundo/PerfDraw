@@ -1070,14 +1070,32 @@ riding along: the body rect always spanned `width + 2 × margin` instead of
 the left and top on every board (long-standing, mirrored on the bottom pane) — each margin
 now measures from the edge pad centres, independently per side.
 
-**Story 12.4 — Configurable hole spacing** (not implemented)
+**Story 12.4 — Configurable hole spacing** (implemented)
 As a user, I want to set the board's hole spacing (pad pitch), so that the board can state
 the grid it really is — some perfboards use 0.2" or metric pitches, not just 0.1". Pitch is
-a per-board property with 0.1" as the default; the size inputs, presets, inch read-out,
-snapping, placement and component library geometry all resolve through it. This is the
+a per-board property with 0.1" as the default. Decided scope: the pitch drives the board's
+physical identity and read-outs — geometry stays modelled in pad pitches, so a pitch change
+never moves a single pad, and the board's inch read-outs and size tooltips state its real
+size. Components on other grids are the follow-up stories: the part model carries a pitch
+field as plumbing (every current part is a 0.1" part), the parts menus grow a pitch filter
+(Story 12.10) and the component editor a pitch setting (Story 12.11). Saved data stays
+readable: designs without a stored pitch load as 0.1", exactly like today. This is the
 generalization the Future Ideas notes "Configurable units"/"Configurable board pitch"
-sketched; those notes are now this story. Saved data stays readable: designs without a
-stored pitch load as 0.1", exactly like today.
+sketched; those notes are now this story and its follow-ups.
+
+Implemented: `pitch` (inches per pad) is a field on the board, saved with the design and
+defaulted to 0.1 for old files. The Settings input for it is HIDDEN for now (user decision)
+— the handler and bounds (0.01–1") stay in the component, ready to re-show with the pitch
+work (Stories 12.10/12.11); until then every board is 0.1" unless a saved design says
+otherwise. The inch read-out and the size
+inputs' tooltips resolve pads through the pitch (56 pads read 5.6" at 0.1" and 11.2" at
+0.2"), and the size hint line shows the board's live pitch. Rendering, snapping, placement
+and the layout geometry are untouched — they were and remain in pad pitches, which is what
+makes the change safe for every existing design. On the part side the plumbing is in:
+`LibraryComponent` carries a `pitch` field (default 0.1, normalized on every load path —
+bundled, imported and stored overrides), the editor's empty draft sets it, and exports
+carry it; nothing reads it yet except storage, by design — Stories 12.10/12.11 give it
+consumers.
 
 **Story 12.5 — Which sides have pads** (not implemented)
 As a user, I want checkboxes for the top and bottom sides specifying which sides of the
@@ -1164,6 +1182,22 @@ pins would land on another component's pin; only the board's edge is what change
 size lock on (Story 12.1) the board stays put — an off-edge move commits with the component
 hanging off, exactly like a locked placement. The expansion is part of the same undo entry
 as the move, so one Ctrl+Z puts the component back and the board back together.
+
+**Story 12.10 — Pitch filter in the parts menus** (not implemented)
+As a user, I want the component menus to know about part pitches, so that a library holding
+parts on different grids (0.1", 0.2", …) stays usable: a pitch filter in the menu area narrows
+the visible parts to the grid I am working on. The part model already carries the pitch
+(Story 12.4's plumbing); this story gives it a consumer — the dynamically generated menus
+(Story 4.2) filter or group by pitch, defaulting to showing everything. Placement behaviour
+for a part whose pitch differs from the board's is a separate decision to make here (warn,
+refuse, or place as-is in pad units).
+
+**Story 12.11 — Pitch in the component editor** (not implemented)
+As a user, I want to set a part's pitch in the component editor, so that parts on grids
+other than 0.1" can be authored: the properties frame (Story 10.4) gains a pitch field, the
+editor's grid canvas spaces its pins at the part's pitch, and saving stores it on the part
+(the field Story 12.4 plumbed in). Validation follows the part rules — a positive pitch or
+the 0.1" default.
 
 ---
 

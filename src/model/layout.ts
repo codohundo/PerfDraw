@@ -1,6 +1,7 @@
 import {
   createDefaultBoard,
   DEFAULT_BOARD_BORDER,
+  DEFAULT_BOARD_PITCH,
   normalizePlaced,
   type BoardState,
   type PlacedComponent,
@@ -53,6 +54,8 @@ export function serializeDesigns(
         components: d.board.components.map((c) => ({ ...c })),
         // Story 12.3: the border is part of the board's saved state.
         border: { ...d.board.border },
+        // Story 12.4: the board's hole spacing is part of its saved state.
+        pitch: d.board.pitch,
         // Story 12.1: the size lock is part of the board's saved state.
         lockSize: d.board.lockSize === true,
       },
@@ -122,6 +125,12 @@ function normalizeBoard(raw: unknown): BoardState {
                 bottom: DEFAULT_BOARD_BORDER,
                 left: DEFAULT_BOARD_BORDER,
               }
+      // Files saved before the pitch existed drew the classic 0.1" grid; a
+      // bad stored value falls back to the same default.
+      const pitch =
+        typeof b.pitch === 'number' && Number.isFinite(b.pitch) && b.pitch > 0
+          ? b.pitch
+          : DEFAULT_BOARD_PITCH
       return {
         height: b.height,
         width: b.width,
@@ -129,6 +138,7 @@ function normalizeBoard(raw: unknown): BoardState {
         originY,
         components,
         border,
+        pitch,
         lockSize,
       }
     }

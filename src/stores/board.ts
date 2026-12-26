@@ -57,6 +57,8 @@ export interface BoardState {
    * drawn, so existing designs render identically.
    */
   border: BoardBorder
+  /** Story 12.4: the board's hole spacing (pad pitch) in inches; default 0.1. */
+  pitch: number
   /**
    * Story 12.1: freeze the board's current size. While true, placing a
    * component whose pins would land off an edge does NOT grow the board —
@@ -78,6 +80,13 @@ export interface BoardBorder {
 
 export const DEFAULT_BOARD_HEIGHT = 27
 export const DEFAULT_BOARD_WIDTH = 36
+/**
+ * Story 12.4: the board's hole spacing (pad pitch) in inches. Geometry is
+ * modelled in pad pitches everywhere, so the pitch drives the physical
+ * read-outs (Settings' inch display) and says what grid the board really
+ * is; designs saved before it existed load as the 0.1" default.
+ */
+export const DEFAULT_BOARD_PITCH = 0.1
 /** Story 12.3: the classic margin — the look boards have always drawn. */
 export const DEFAULT_BOARD_BORDER = 1.5
 
@@ -98,6 +107,7 @@ export function createDefaultBoard(): BoardState {
     originY: 0,
     components: [],
     border: defaultBorder(),
+    pitch: DEFAULT_BOARD_PITCH,
     lockSize: false,
   }
 }

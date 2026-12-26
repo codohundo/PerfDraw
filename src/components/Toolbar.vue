@@ -165,9 +165,10 @@ const litTool = computed<'select' | 'wire' | 'settings'>(() => {
   return ui.mode
 })
 
-/** Pads to inches at the 0.1" pitch, for the size read-out. */
+/** Pads to inches at the board's pitch (Story 12.4), for the size read-out. */
 function inches(pads: number): string {
-  return `${(pads / 10).toFixed(1)}"`
+  const pitch = board.value?.pitch ?? 0.1
+  return `${+(pads * pitch).toFixed(2)}"`
 }
 
 /** Story 9.4: apply a typed board dimension; refuse nonsense by snapping back. */
@@ -197,6 +198,27 @@ function onHighlightChange(event: Event): void {
 function onLockSizeChange(event: Event): void {
   const b = board.value
   if (b) b.lockSize = (event.target as HTMLInputElement).checked
+}
+
+/**
+ * Story 12.4: the board's hole spacing in inches. Geometry stays in pad
+ * pitches, so this drives the physical read-outs and records what grid the
+ * board really is — no history entry, like the borders. Nonsense snaps back.
+ */
+const MIN_PITCH = 0.01
+const MAX_PITCH = 1
+
+function onPitchChange(event: Event): void {
+  const b = board.value
+  if (!b) return
+  const input = event.target as HTMLInputElement
+  const n = Number(input.value)
+  if (!Number.isFinite(n) || n < MIN_PITCH) {
+    input.value = String(b.pitch)
+    return
+  }
+  b.pitch = Math.min(MAX_PITCH, n)
+  input.value = String(b.pitch)
 }
 
 /**
@@ -423,7 +445,12 @@ function onLabelChange(key: 'refs' | 'partNames' | 'pinNumbers' | 'pinNames', ev
               @change="onSizeChange('height', $event)"
             />
           </div>
-          <p class="hint">{{ inches(board.width) }} × {{ inches(board.height) }} · 0.1" pitch</p>
+          <p class="hint">{{ inches(board.width) }} × {{ inches(board.height) }} · {{ board.pitch }}" pitch</p>
+
+          <!-- Story 12.4: the board's hole spacing input is HIDDEN for now
+               (user decision) — the plumbing stays: pitch is saved with the
+               design, defaults to 0.1", and drives the read-outs above. The
+               input returns with the pitch work (Stories 12.10/12.11). -->
 
           <!-- Story 12.2: real-board presets — pick one, the board resizes. -->
           <div class="group">
@@ -456,7 +483,7 @@ function onLabelChange(key: 'refs' | 'partNames' | 'pinNumbers' | 'pinNames', ev
                 :max="MAX_BORDER"
                 step="0.5"
                 :value="board.border.top"
-                title="Top border, in pad pitches (0.1 inch)"
+                title="Top border, in pad pitches"
                 @change="onBorderChange('top', $event)"
               />
               <span></span>
@@ -467,7 +494,7 @@ function onLabelChange(key: 'refs' | 'partNames' | 'pinNumbers' | 'pinNames', ev
                 :max="MAX_BORDER"
                 step="0.5"
                 :value="board.border.left"
-                title="Left border, in pad pitches (0.1 inch)"
+                title="Left border, in pad pitches"
                 @change="onBorderChange('left', $event)"
               />
               <span></span>
@@ -478,7 +505,7 @@ function onLabelChange(key: 'refs' | 'partNames' | 'pinNumbers' | 'pinNames', ev
                 :max="MAX_BORDER"
                 step="0.5"
                 :value="board.border.right"
-                title="Right border, in pad pitches (0.1 inch)"
+                title="Right border, in pad pitches"
                 @change="onBorderChange('right', $event)"
               />
               <span></span>
@@ -489,7 +516,7 @@ function onLabelChange(key: 'refs' | 'partNames' | 'pinNumbers' | 'pinNames', ev
                 :max="MAX_BORDER"
                 step="0.5"
                 :value="board.border.bottom"
-                title="Bottom border, in pad pitches (0.1 inch)"
+                title="Bottom border, in pad pitches"
                 @change="onBorderChange('bottom', $event)"
               />
               <span></span>

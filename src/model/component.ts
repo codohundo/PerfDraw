@@ -28,6 +28,15 @@ export type PinLabelDirection = 'up' | 'down' | 'left' | 'right'
 export const DEFAULT_PIN_LABEL_ANCHOR: PinLabelAnchor = 'br'
 export const DEFAULT_PIN_LABEL_DIRECTION: PinLabelDirection = 'right'
 
+/**
+ * Story 12.4: the grid pitch a part is drawn on, in inches — the spacing
+ * between adjacent pins on the part's own grid. Every part drawn so far is
+ * a 0.1" part; the field is the plumbing for parts on other grids (Stories
+ * 12.10/12.11). Stored as an optional number on library files; anything
+ * missing or malformed is the 0.1" default.
+ */
+export const DEFAULT_COMPONENT_PITCH = 0.1
+
 const PIN_LABEL_ANCHORS: readonly PinLabelAnchor[] = [
   'tl', 'tm', 'tr', 'ml', 'mm', 'mr', 'bl', 'bm', 'br',
 ]
@@ -142,6 +151,13 @@ export interface LibraryComponent {
   pinLabelAnchor: PinLabelAnchor
   /** Story 10.7: which way the pin label text runs from its anchor; default right. */
   pinLabelDirection: PinLabelDirection
+  /**
+   * Story 12.4: the part's grid pitch in inches (spacing between adjacent
+   * pins on its own grid). All current parts are 0.1"; the plumbing for
+   * other grids is Stories 12.10/12.11 — geometry still resolves in pad
+   * pitches everywhere for now.
+   */
+  pitch: number
 }
 
 /** One library JSON file may contain several components. */
@@ -166,6 +182,8 @@ export interface LibraryFileComponent {
   pinLabelAnchor?: string
   /** Story 10.7: pin label text direction; absent = default "right". */
   pinLabelDirection?: string
+  /** Story 12.4: grid pitch in inches; absent = default 0.1. */
+  pitch?: number
 }
 
 /**
@@ -231,5 +249,10 @@ export function normalizeComponent(raw: LibraryFileComponent): LibraryComponent 
       typeof raw.refPrefix === 'string' ? raw.refPrefix.trim().toUpperCase() : '',
     pinLabelAnchor: pinLabelAnchorOr(raw.pinLabelAnchor),
     pinLabelDirection: pinLabelDirectionOr(raw.pinLabelDirection),
+    // Story 12.4: the part's grid pitch; missing or malformed is the 0.1" default.
+    pitch:
+      typeof raw.pitch === 'number' && Number.isFinite(raw.pitch) && raw.pitch > 0
+        ? raw.pitch
+        : DEFAULT_COMPONENT_PITCH,
   }
 }
