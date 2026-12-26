@@ -198,6 +198,10 @@ The Settings mode carries:
 - **Preset** — pick a real board (6" × 4" → 56 × 36 pads, 4" × 3" → 36 × 26, 30 cm × 20 cm →
   114 × 77) and the board resizes to it in one undoable step. The pad counts were measured
   from physical boards; the quoted sizes include each board's border, which varies.
+- **Borders** — the empty margin drawn around the pad grid, in pad pitches, one box per side
+  arranged in a diamond (top above, left/right in the middle, bottom below). Default 1.5, the
+  classic look; 0 for boards with pads right at the edge. Purely visual — pads, snapping and
+  auto-expansion are unaffected.
 - **Lock size** — freezes the board at its current size: with the box checked, placing a
   component off an edge no longer grows the board — the component just hangs off the edge
   where you clicked. Explicit resizes (the size inputs and Resize arrows) still apply.

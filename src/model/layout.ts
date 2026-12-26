@@ -1,4 +1,10 @@
-import { createDefaultBoard, normalizePlaced, type BoardState, type PlacedComponent } from '../stores/board'
+import {
+  createDefaultBoard,
+  DEFAULT_BOARD_BORDER,
+  normalizePlaced,
+  type BoardState,
+  type PlacedComponent,
+} from '../stores/board'
 import { normalizeWire, type Wire } from './wire'
 
 /**
@@ -45,6 +51,8 @@ export function serializeDesigns(
         originX: d.board.originX,
         originY: d.board.originY,
         components: d.board.components.map((c) => ({ ...c })),
+        // Story 12.3: the border is part of the board's saved state.
+        border: { ...d.board.border },
         // Story 12.1: the size lock is part of the board's saved state.
         lockSize: d.board.lockSize === true,
       },
@@ -88,7 +96,41 @@ function normalizeBoard(raw: unknown): BoardState {
       // Files saved before the size lock existed have no lockSize; it
       // defaults to off, matching the old always-expand behaviour.
       const lockSize = b.lockSize === true
-      return { height: b.height, width: b.width, originX, originY, components, lockSize }
+      // Files saved before the border existed drew the classic 1.5-pad
+      // margin; a bad stored value falls back to the same default. The
+      // uniform-number form (an earlier iteration) loads as all sides equal.
+      const side = (v: unknown): number =>
+        typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : DEFAULT_BOARD_BORDER
+      const border =
+        b.border && typeof b.border === 'object'
+          ? {
+              top: side((b.border as Record<string, unknown>).top),
+              right: side((b.border as Record<string, unknown>).right),
+              bottom: side((b.border as Record<string, unknown>).bottom),
+              left: side((b.border as Record<string, unknown>).left),
+            }
+          : typeof b.border === 'number' && Number.isFinite(b.border) && b.border >= 0
+            ? {
+                top: b.border,
+                right: b.border,
+                bottom: b.border,
+                left: b.border,
+              }
+            : {
+                top: DEFAULT_BOARD_BORDER,
+                right: DEFAULT_BOARD_BORDER,
+                bottom: DEFAULT_BOARD_BORDER,
+                left: DEFAULT_BOARD_BORDER,
+              }
+      return {
+        height: b.height,
+        width: b.width,
+        originX,
+        originY,
+        components,
+        border,
+        lockSize,
+      }
     }
   }
   return createDefaultBoard()

@@ -51,6 +51,13 @@ export interface BoardState {
   originY: number
   components: PlacedComponent[]
   /**
+   * Story 12.3: the empty margin drawn around the pad field, in pad pitches,
+   * per side. Rendering only — pad coordinates, snapping and auto-expansion
+   * ignore it. Defaults to 1.5 everywhere, the margin boards have always
+   * drawn, so existing designs render identically.
+   */
+  border: BoardBorder
+  /**
    * Story 12.1: freeze the board's current size. While true, placing a
    * component whose pins would land off an edge does NOT grow the board —
    * the component commits where it was clicked, hanging off the edge.
@@ -61,8 +68,27 @@ export interface BoardState {
   lockSize: boolean
 }
 
+/** Story 12.3: the drawn margin around the pad field, one value per side. */
+export interface BoardBorder {
+  top: number
+  right: number
+  bottom: number
+  left: number
+}
+
 export const DEFAULT_BOARD_HEIGHT = 27
 export const DEFAULT_BOARD_WIDTH = 36
+/** Story 12.3: the classic margin — the look boards have always drawn. */
+export const DEFAULT_BOARD_BORDER = 1.5
+
+function defaultBorder(): BoardBorder {
+  return {
+    top: DEFAULT_BOARD_BORDER,
+    right: DEFAULT_BOARD_BORDER,
+    bottom: DEFAULT_BOARD_BORDER,
+    left: DEFAULT_BOARD_BORDER,
+  }
+}
 
 export function createDefaultBoard(): BoardState {
   return {
@@ -71,6 +97,7 @@ export function createDefaultBoard(): BoardState {
     originX: 0,
     originY: 0,
     components: [],
+    border: defaultBorder(),
     lockSize: false,
   }
 }

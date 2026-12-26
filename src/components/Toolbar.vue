@@ -199,6 +199,27 @@ function onLockSizeChange(event: Event): void {
   if (b) b.lockSize = (event.target as HTMLInputElement).checked
 }
 
+/**
+ * Story 12.3: the borders are the drawn margins around the pad field, in pad
+ * pitches, one per side — rendering only, so no history entry. Nonsense
+ * snaps back.
+ */
+const MIN_BORDER = 0
+const MAX_BORDER = 10
+
+function onBorderChange(side: 'top' | 'right' | 'bottom' | 'left', event: Event): void {
+  const b = board.value
+  if (!b) return
+  const input = event.target as HTMLInputElement
+  const n = Number(input.value)
+  if (!Number.isFinite(n) || n < MIN_BORDER) {
+    input.value = String(b.border[side])
+    return
+  }
+  b.border[side] = Math.min(MAX_BORDER, n)
+  input.value = String(b.border[side])
+}
+
 /** Story 1.3: rebind a shortcut; the input snaps back if the pick is invalid. */
 const shortcutRows: Array<{ key: 'select' | 'wire' | 'delete' | 'rotate'; label: string }> = [
   { key: 'select', label: 'Select' },
@@ -417,6 +438,62 @@ function onLabelChange(key: 'refs' | 'partNames' | 'pinNumbers' | 'pinNames', ev
                 {{ p.label }}
               </option>
             </select>
+          </div>
+
+          <!-- Story 12.3: the drawn margin around the pad field, in pad
+               pitches, one box per side — arranged in the same 3×3 diamond
+               as the resize arrows: top above, left/right in the middle
+               row, bottom below. Rendering only — pads, snapping and
+               auto-expansion are unaffected. -->
+          <div class="group">
+            <span class="group-label">Borders</span>
+            <div class="border-grid">
+              <span></span>
+              <input
+                class="size-input border-input"
+                type="number"
+                :min="MIN_BORDER"
+                :max="MAX_BORDER"
+                step="0.5"
+                :value="board.border.top"
+                title="Top border, in pad pitches (0.1 inch)"
+                @change="onBorderChange('top', $event)"
+              />
+              <span></span>
+              <input
+                class="size-input border-input"
+                type="number"
+                :min="MIN_BORDER"
+                :max="MAX_BORDER"
+                step="0.5"
+                :value="board.border.left"
+                title="Left border, in pad pitches (0.1 inch)"
+                @change="onBorderChange('left', $event)"
+              />
+              <span></span>
+              <input
+                class="size-input border-input"
+                type="number"
+                :min="MIN_BORDER"
+                :max="MAX_BORDER"
+                step="0.5"
+                :value="board.border.right"
+                title="Right border, in pad pitches (0.1 inch)"
+                @change="onBorderChange('right', $event)"
+              />
+              <span></span>
+              <input
+                class="size-input border-input"
+                type="number"
+                :min="MIN_BORDER"
+                :max="MAX_BORDER"
+                step="0.5"
+                :value="board.border.bottom"
+                title="Bottom border, in pad pitches (0.1 inch)"
+                @change="onBorderChange('bottom', $event)"
+              />
+              <span></span>
+            </div>
           </div>
 
           <!-- Story 12.1: freeze the board at its current size — placing a
@@ -674,6 +751,19 @@ function onLabelChange(key: 'refs' | 'partNames' | 'pinNumbers' | 'pinNames', ev
   padding: 2px 0;
   font-size: 9px;
   line-height: 1.2;
+}
+
+/* Story 12.3: the four border boxes sit in the same 3×3 diamond as the
+   resize arrows — top above, left/right in the middle, bottom below. */
+.border-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 3px;
+}
+
+.border-input {
+  padding: 2px 3px;
+  font-size: 10px;
 }
 
 .trim-fit {

@@ -3,6 +3,7 @@ import { computed, ref, watchEffect } from 'vue'
 import {
   lowestPinOffset,
   placedGeometry,
+  type BoardBorder,
   type PlacedComponent,
   type Rotation,
 } from '../stores/board'
@@ -38,6 +39,8 @@ const props = defineProps<{
   height: number
   originX: number
   originY: number
+  /** Story 12.3: empty margin around the pad field, in pad pitches, per side. */
+  border: BoardBorder
   mirror: boolean
   viewBox: string
   label: string
@@ -553,18 +556,23 @@ const netHi = computed(() => {
   <div class="side">
     <div class="side-label">{{ label }}</div>
     <svg class="side-svg" :viewBox="viewBox" preserveAspectRatio="xMidYMid meet">
-      <!-- Board body, slightly larger than the pad array. Pads draw through
-           screenX(), so this pane's frame is the MIRRORED physical frame: the
-           body rect must be the mirror of the top pane's [originX-1.5,
-           originX+width+1.5], which lands at x=-2.5 here. Using the raw
-           originX was invisible while the board started at 0 and broke after
-           a left trim moved the origin (Story 9.6 bug). -->
+      <!-- Board body: the pad array plus the per-side border (Story 12.3;
+           the classic 1.5-pad margin is the default). Each margin measures
+           from the EDGE PAD CENTRES, so the rect spans
+           [originX-left, originX+width-1+right] — width-1+left+right wide,
+           NOT width+2*margin (the old code made the right/bottom margins a
+           pitch fatter than the left/top ones). Pads draw through screenX(),
+           so this pane's frame is the MIRRORED physical frame: the body rect
+           is the mirror of the top pane's extent — the physical RIGHT border
+           lands at x=-right here. Using the raw originX was invisible while
+           the board started at 0 and broke after a left trim moved the
+           origin (Story 9.6 bug). -->
       <rect
         class="board-body"
-        :x="mirror ? -2.5 : originX - 1.5"
-        :y="originY - 1.5"
-        :width="width + 3"
-        :height="height + 3"
+        :x="mirror ? -props.border.right : originX - props.border.left"
+        :y="originY - props.border.top"
+        :width="width - 1 + props.border.left + props.border.right"
+        :height="height - 1 + props.border.top + props.border.bottom"
         rx="0.8"
       />
       <circle v-for="pad in pads" :key="`${pad.x}-${pad.y}`" :cx="pad.x" :cy="pad.y" r="0.3" class="pad" />

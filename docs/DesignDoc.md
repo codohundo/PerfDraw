@@ -1046,7 +1046,7 @@ snaps back to its placeholder — a preset is an action, not a standing value, s
 board can be edited away from it. Works while the size is locked, per the story. The
 preset list is a plain array in the toolbar component; adding a board is one entry.
 
-**Story 12.3 — Configurable border size** (not implemented)
+**Story 12.3 — Configurable border size** (implemented)
 As a user, I want to configure the border around the pad grid, so that the board draws its
 unused margin the way the physical board looks — some boards carry a wide unused rim and
 some almost none. The border is the empty margin drawn around the pad field, in pad pitches,
@@ -1054,6 +1054,21 @@ per side or uniform; it affects rendering and the board's drawn extent only — 
 coordinates, snapping and auto-expansion (Story 3.3) are unchanged, and a preset's border
 (Story 12.2) is just the starting value the user can then tune. Defaults keep today's
 look, so existing designs render identically.
+
+Implemented: the border is a per-side `border` object on the board — `top`/`right`/`bottom`/
+`left` in pad pitches, saved with the design, all defaulting to 1.5 (the margin boards have
+always drawn), so old files and existing designs render exactly as before. The Settings
+section carries a "Borders" group under the preset dropdown: four number boxes (0–10,
+half-pitch steps) arranged in the same 3×3 diamond as the Story 9.6 resize arrows — top
+above, left/right in the middle row, bottom below — each box editing its side live; nonsense
+snaps back. Both panes' board-body rects resolve through the four values, the bottom pane
+keeping its mirrored frame (the physical right border lands at the mirrored left). Being
+rendering-only, changing a border records no history entry. Files saved with the earlier
+uniform-number form load as all-sides-equal; anything malformed falls back to 1.5. Fix
+riding along: the body rect always spanned `width + 2 × margin` instead of
+`width - 1 + margin`-based extents, so the right and bottom margins drew a pitch fatter than
+the left and top on every board (long-standing, mirrored on the bottom pane) — each margin
+now measures from the edge pad centres, independently per side.
 
 **Story 12.4 — Configurable hole spacing** (not implemented)
 As a user, I want to set the board's hole spacing (pad pitch), so that the board can state
