@@ -42,8 +42,10 @@ The workspace shows the board as two panes side by side: the **top side** and th
 - The grid is a standard 0.1" perfboard pitch; the default board is 27 × 36 pads and grows
   automatically when a component would hang off an edge — unless **Lock size** is checked in
   Settings, which freezes the board so off-edge placements leave it at its size.
-- The bottom pane is a mirror of the top — it shows how the board looks from underneath, with
-  components on the opposite side drawn as faded see-through footprints.
+- The bottom pane is a mirror of the top — it shows the whole design from underneath, with
+  components on the opposite side drawn as faded see-through footprints. The mirror reflects
+  the entire arrangement as one piece: an E-shaped layout of boards reads as a 3 from the
+  back, and anything spanning boards stays aligned.
 - The far side is see-through for the mouse, too: its faded wires and package bodies ignore
   clicks, so near-side copper underneath stays easy to hit. The far side's pins still work —
   drag one to move that package.
@@ -51,7 +53,7 @@ The workspace shows the board as two panes side by side: the **top side** and th
 - **Pan:** right-drag. Panning is synchronized between the panes and stays on the same physical
   spot — but the bottom pane is a mirror, so the two drag **opposite** ways on screen: drag the
   top left and the bottom goes right (and dragging the bottom drags the top the other way). The
-  mirror axis is the middle of the first board, which stays put; vertical panning is not mirrored.
+  reflection runs through the design's middle; vertical panning is not mirrored.
 
 ### One side or both
 
@@ -97,8 +99,8 @@ the same grid, and the view pulls back if the new board would otherwise be off-s
 board keeps its own size, settings and contents; the design keeps the shared things — tab
 title, net names and undo history. Adding a board is a single undo step.
 
-- **Both panes show every board**, stacked in one shared space. The bottom pane mirrors each
-  board in place, so boards keep their place between the panes.
+- **Both panes show every board**, stacked in one shared space. The bottom pane reflects the
+  whole arrangement — the same layout seen from underneath, boards and wires alike.
 - **The board under the cursor is the working board.** Placing a part, drawing a wire,
   dragging and deleting all act on the board containing the click — outside every board, the
   first board answers, as before. Reference designators (U0, U1, …) number per board.
@@ -108,6 +110,11 @@ The Settings section carries **one block per board** (see [Settings](#settings))
 edits that board only, the added boards' blocks open with a name field, and each ends with a
 confirmed **Delete board** button: the board goes with its components and wires, plus any wire
 on another board ending on its pads. The last board cannot be deleted.
+
+Each board also wears its name on the canvas: off its **top-left** corner in the top pane
+and its **top-right** corner in the bottom pane (the mirror flips the side). The first
+board's label is the design's name. Labels appear only once a second board exists, and
+renaming happens in the settings' name field.
 
 The **component list** and the **net list** likewise carry one block per board, titled with
 the board's name, so a multi-board design tells its boards apart at a glance; a single-board

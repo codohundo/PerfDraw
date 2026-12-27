@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watchEffect } from 'vue'
 import {
-  boardAt,
   lowestPinOffset,
   placedGeometry,
   sideHasPads,
@@ -55,8 +54,24 @@ const props = defineProps<{
    * which follows each board's showHoles toggle.
    */
   mirror: boolean
+  /**
+   * The design's mirror axis (Story 12.6's whole-set model): the bottom
+   * pane reflects EVERY display coordinate through it —
+   * display = 2 * mirrorAxis - physical — so the whole arrangement mirrors
+   * as one piece (an E-shaped set of boards reads as a 3 from underneath)
+   * and cross-board wires line up. The workspace owns the axis; both panes
+   * receive the same value.
+   */
+  mirrorAxis: number
   viewBox: string
   label: string
+  /**
+   * The design's title. Multi-board designs label each board off its top
+   * corner with its name (Story 12.6: the first board's name is empty and
+   * falls back to the design title); the workspace passes the active
+   * design's title.
+   */
+  designTitle: string
   ghost: { x: number; y: number } | null
   ghostRotation: Rotation
   wirePreview: {
@@ -100,14 +115,39 @@ const ui = useUiStore()
 const mySide = props.mirror ? 'bottom' : 'top'
 
 /**
- * Physical x → this pane's display x for one board. The bottom pane mirrors
- * each board around its OWN horizontal centre (the far pad, not coordinate
- * zero) — Story 12.6: boards keep their place between the panes, so every
- * board flips in place instead of the whole design flipping as one.
+ * Physical x → this pane's display x. The bottom pane reflects the WHOLE
+ * design through the one mirror axis (Story 12.6's whole-set model): every
+ * board, pad, wire end and label transforms through the same reflection, so
+ * the arrangement mirrors as one piece and anything spanning boards stays
+ * aligned. The axis cancels out of what is visible (the viewBox reflects
+ * through the same axis) — it only has to be consistent, and stable.
  */
-function screenX(b: BoardState, x: number): number {
-  return props.mirror ? 2 * b.originX + b.width - 1 - x : x
+function screenX(x: number): number {
+  return props.mirror ? 2 * props.mirrorAxis - x : x
 }
+
+/**
+ * Multi-board designs label each board off its top corner: top-left on the
+ * top pane, top-right on the bottom. The bottom pane reflects the whole
+ * design, so the label hangs off the reflected body's screen-right edge —
+ * the reflection of the physical left edge. Empty for single-board designs:
+ * with one board the board IS the design, and the pane already says so.
+ */
+const boardLabels = computed(() => {
+  if (props.boards.length < 2) return []
+  return props.boards.map((b, i) => ({
+    i,
+    text: b.name || props.designTitle,
+    // Top pane: the body's left edge. Bottom pane: the reflected body's
+    // RIGHT edge — reflection maps the physical left edge to the right, so
+    // display = 2*axis - (originX - border.left).
+    x: props.mirror
+      ? 2 * props.mirrorAxis - b.originX + b.border.left
+      : b.originX - b.border.left,
+    y: b.originY - b.border.top - 0.35,
+    anchor: props.mirror ? 'end' : 'start',
+  }))
+})
 
 /** Story 12.6: one board's pad set, in this pane's display coordinates. */
 interface PadSpot {
@@ -126,13 +166,13 @@ function padPositions(b: BoardState): PadSpot[] {
   const t = getBoardTemplate(b.template)
   if (t) {
     for (const [x, y] of t.pads) {
-      list.push({ x: screenX(b, b.originX + x), y: b.originY + y, holes: b.showHoles })
+      list.push({ x: screenX(b.originX + x), y: b.originY + y, holes: b.showHoles })
     }
     return list
   }
   for (let y = b.originY; y < b.originY + b.height; y++) {
     for (let x = b.originX; x < b.originX + b.width; x++) {
-      list.push({ x: screenX(b, x), y, holes: b.showHoles })
+      list.push({ x: screenX(x), y, holes: b.showHoles })
     }
   }
   return list
@@ -163,9 +203,12 @@ const bbDecor = computed(() => {
   props.boards.forEach((b, i) => {
     const t = getBoardTemplate(b.template)
     if (!t) return
-    // Same extent as the board body rect: the mirrored frame on the bottom
-    // pane flips the body around the board's own centre (Story 12.6).
-    const x = props.mirror ? b.originX - b.border.right : b.originX - b.border.left
+    // Same extent as the board body rect: the bottom pane reflects the
+    // whole design, so the body's left edge lands at 2*axis - physical
+    // right edge (Story 12.6).
+    const x = props.mirror
+      ? 2 * props.mirrorAxis - b.originX - b.width + 1 - b.border.right
+      : b.originX - b.border.left
     const w = b.width - 1 + b.border.left + b.border.right
     out.push({
       key: `bb${i}`,
@@ -250,8 +293,8 @@ const drawn = computed<DrawnComponent[]>(() => {
     const boxYs = [...geo.pins.map((p) => p.y), ...geo.outline.map((p) => p.y)]
     const hasBox = boxXs.length > 0
     const labelX = hasBox
-      ? screenX(b, (Math.min(...boxXs) + Math.max(...boxXs)) / 2)
-      : screenX(b, placed.x)
+      ? screenX((Math.min(...boxXs) + Math.max(...boxXs)) / 2)
+      : screenX(placed.x)
     // A hair off the top border: the text baseline sits 0.15 units above the
     // box top, so the label reads as attached to the package.
     const labelY = hasBox ? Math.min(...boxYs) - 0.15 : placed.y - 0.7
@@ -264,13 +307,13 @@ const drawn = computed<DrawnComponent[]>(() => {
       id: placed.id,
       seeThrough: placed.side !== mySide,
       pins: geo.pins.map((p) => ({
-        x: screenX(b, p.x),
+        x: screenX(p.x),
         y: p.y,
         number: p.number,
         name: p.name,
         pad: `${p.x},${p.y}`,
       })),
-      outline: geo.outline.map((p) => `${screenX(b, p.x)},${p.y}`).join(' '),
+      outline: geo.outline.map((p) => `${screenX(p.x)},${p.y}`).join(' '),
       // Story 5.4: the instance's reference designator (U0, R1, …); older
       // instances saved before designators existed fall back to the name.
       label: placed.ref || comp.name,
@@ -295,13 +338,8 @@ const drawn = computed<DrawnComponent[]>(() => {
 const ghostDrawn = computed(() => {
   const comp = library.pendingComponent
   if (!props.ghost || !comp) return null
-  // Story 12.6: the ghost follows the board under the cursor (the first
-  // board when the cursor is outside every board).
-  const b = boardAt(
-    props.boards,
-    props.ghost.x,
-    props.ghost.y,
-  )
+  // The ghost's spot is already physical (the workspace undoes the pane's
+  // reflection before snapping), so it draws through the one reflection.
   // Anchor the ghost so the lowest-numbered pin sits on the cursor pad.
   const off = lowestPinOffset(comp, props.ghostRotation)
   const geo = placedGeometry(comp, {
@@ -310,8 +348,8 @@ const ghostDrawn = computed(() => {
     rotation: props.ghostRotation,
   })
   return {
-    pins: geo.pins.map((p) => ({ x: screenX(b, p.x), y: p.y })),
-    outline: geo.outline.map((p) => `${screenX(b, p.x)},${p.y}`).join(' '),
+    pins: geo.pins.map((p) => ({ x: screenX(p.x), y: p.y })),
+    outline: geo.outline.map((p) => `${screenX(p.x)},${p.y}`).join(' '),
   }
 })
 
@@ -326,12 +364,11 @@ interface DrawnWire {
 }
 
 /**
- * Physical path points → this pane's display coordinates. The wire's board
- * (Story 12.6) supplies the mirror transform; a wire drawn across two
- * boards takes its transform from the board holding its start.
+ * Physical path points → this pane's display coordinates. One reflection
+ * for the whole design (Story 12.6), so a wire drawn across boards takes
+ * the same transform as everything else and stays aligned end to end.
  */
 function pathPoints(
-  b: BoardState,
   x1: number,
   y1: number,
   x2: number,
@@ -341,7 +378,7 @@ function pathPoints(
   mid?: { x: number; y: number },
 ): string {
   return wirePath(x1, y1, x2, y2, routing, bend, mid)
-    .map((p) => `${screenX(b, p.x)},${p.y}`)
+    .map((p) => `${screenX(p.x)},${p.y}`)
     .join(' ')
 }
 
@@ -349,7 +386,7 @@ const drawnWires = computed<DrawnWire[]>(() =>
   props.boards.flatMap((b) =>
     b.wires.map((w) => ({
       id: w.id,
-      points: pathPoints(b, w.x1, w.y1, w.x2, w.y2, w.routing, w.bend, w.mid),
+      points: pathPoints(w.x1, w.y1, w.x2, w.y2, w.routing, w.bend, w.mid),
       stroke: wireColorHex(w.color),
       width: WIRE_SIZES[w.size],
       hitWidth: Math.max(WIRE_SIZES[w.size], 0.8),
@@ -361,18 +398,14 @@ const drawnWires = computed<DrawnWire[]>(() =>
 const previewDrawn = computed(() => {
   const p = props.wirePreview
   if (!p) return null
-  // Story 12.6: every preview point transforms through the board holding
-  // it, so a rubber band stretched across boards still draws correctly.
+  // Story 12.6: one reflection covers the whole design, so a rubber band
+  // stretched across boards draws aligned end to end.
   const points = wirePath(p.x1, p.y1, p.x2, p.y2, p.routing, p.bend)
-    .map((pt) => {
-      const b = boardAt(props.boards, pt.x, pt.y)
-      return `${screenX(b, pt.x)},${pt.y}`
-    })
+    .map((pt) => `${screenX(pt.x)},${pt.y}`)
     .join(' ')
-  const anchorBoard = boardAt(props.boards, p.x1, p.y1)
   return {
     points,
-    anchorX: screenX(anchorBoard, p.x1),
+    anchorX: screenX(p.x1),
     anchorY: p.y1,
   }
 })
@@ -425,7 +458,7 @@ const jointPins = computed<JointPin[]>(() => {
         if (via) continue
         const key = `${x},${y}`
         if (!pins.has(key)) continue
-        if (!joints.has(key)) joints.set(key, { key, x: screenX(b, x), y })
+        if (!joints.has(key)) joints.set(key, { key, x: screenX(x), y })
       }
     }
   }
@@ -468,7 +501,7 @@ const grabNodes = computed<GrabNode[]>(() => {
           wireId: w.id,
           kind,
           key: `${w.id}:${kind}`,
-          x: screenX(b, p.x),
+          x: screenX(p.x),
           y: p.y,
         })
       })
@@ -659,25 +692,23 @@ const effectiveHighlightKey = computed(() => props.highlightKey ?? pinnedNetKey.
 const segHi = computed(() => {
   const id = ui.hoverWireId
   if (!id) return null
-  // Story 12.6: the hovered wire lives on one of the boards; find its home
-  // so the endpoint pads transform through the right board's mirror.
-  let home: BoardState | null = null
+  // Story 12.6: the hovered wire lives on one of the boards; find it — its
+  // endpoints draw through the design's one reflection.
   let w: Wire | null = null
   for (const b of props.boards) {
     const found = b.wires.find((wire) => wire.id === id)
     if (found) {
-      home = b
       w = found
       break
     }
   }
   const drawnWire = drawnWires.value.find((dw) => dw.id === id)
-  if (!home || !w || !drawnWire) return null
+  if (!w || !drawnWire) return null
   return {
     wire: drawnWire,
     pads: [
-      { x: screenX(home, w.x1), y: w.y1, via: w.via1 === true },
-      { x: screenX(home, w.x2), y: w.y2, via: w.via2 === true },
+      { x: screenX(w.x1), y: w.y1, via: w.via1 === true },
+      { x: screenX(w.x2), y: w.y2, via: w.via2 === true },
     ],
   }
 })
@@ -702,15 +733,15 @@ const netHi = computed(() => {
   // template appears in both lists, so dedupe by pad (the circles key on it).
   const seen = new Set<string>()
   const pads: Array<{ x: number; y: number; via: boolean }> = []
-  // Story 12.6: each pad/pin transforms through the board holding it — the
-  // highlighted nets may span boards once cross-board wiring exists.
+  // Story 12.6: one reflection covers every pad and pin — the highlighted
+  // nets may span boards once cross-board wiring exists, and the whole
+  // design transforms as one piece.
   for (const n of closure) {
     for (const p of [...n.pads, ...n.templatePads]) {
       const k = `${p.x},${p.y}`
       if (seen.has(k)) continue
       seen.add(k)
-      const b = boardAt(props.boards, p.x, p.y)
-      pads.push({ x: screenX(b, p.x), y: p.y, via: p.via })
+      pads.push({ x: screenX(p.x), y: p.y, via: p.via })
     }
   }
   const pins: Array<{ x: number; y: number }> = []
@@ -722,8 +753,7 @@ const netHi = computed(() => {
       const k = `${p.x},${p.y}`
       if (seenPins.has(k)) continue
       seenPins.add(k)
-      const b = boardAt(props.boards, p.x, p.y)
-      pins.push({ x: screenX(b, p.x), y: p.y })
+      pins.push({ x: screenX(p.x), y: p.y })
     }
   }
   return {
@@ -744,21 +774,36 @@ const netHi = computed(() => {
            rect spans [originX-left, originX+width-1+right] —
            width-1+left+right wide, NOT width+2*margin (the old code made the
            right/bottom margins a pitch fatter than the left/top ones). Pads
-           draw through screenX(), so this pane's frame is the MIRRORED
-           physical frame: each board's rect is the mirror of its top-pane
-           extent around the board's own centre (Story 12.6) — the physical
-           RIGHT border lands at originX-right here. -->
+           draw through screenX(), and the bottom pane reflects the WHOLE
+           design through one axis (Story 12.6): this rect is the mirror of
+           the physical extent, so the body's screen-left edge sits at
+           2*axis - (originX + width - 1 + right) here. -->
       <rect
         v-for="(b, i) in boards"
         :key="`body${i}`"
         class="board-body"
         :class="{ 'bb-body': !!getBoardTemplate(b.template) }"
-        :x="mirror ? b.originX - b.border.right : b.originX - b.border.left"
+        :x="
+          mirror
+            ? 2 * mirrorAxis - b.originX - b.width + 1 - b.border.right
+            : b.originX - b.border.left
+        "
         :y="b.originY - b.border.top"
         :width="b.width - 1 + b.border.left + b.border.right"
         :height="b.height - 1 + b.border.top + b.border.bottom"
         rx="0.8"
       />
+      <!-- Multi-board designs: each board's name off its top corner —
+           top-left on the top pane, top-right on the mirrored bottom pane.
+           An annotation only; renaming lives in the board menu. -->
+      <text
+        v-for="bl in boardLabels"
+        :key="`bn${bl.i}`"
+        :x="bl.x"
+        :y="bl.y"
+        :text-anchor="bl.anchor"
+        class="board-name"
+      >{{ bl.text }}</text>
       <!-- Story 12.8: the breadboard's markings, drawn under the pads — the
            centre channel groove and the power-bus rail lines, one set per
            breadboard board. A perfboard (no template) draws neither. -->
@@ -1187,6 +1232,14 @@ const netHi = computed(() => {
   fill: rgba(255, 255, 255, 0.8);
   font-size: 1px;
   text-anchor: middle;
+  user-select: none;
+}
+
+/* The board name off the top corner (multi-board designs) — same size as
+   the component ref labels; the anchor is set per element (start/end). */
+.board-name {
+  fill: rgba(255, 255, 255, 0.75);
+  font-size: 1px;
   user-select: none;
 }
 

@@ -214,16 +214,15 @@ the board. Both board views pan together such that I am always looking at the sa
 board: dragging on the top view moves the bottom view in the opposite direction (mirrored), keeping
 the two views aligned.
 
-Note (Story 12.6 kept the per-board in-place content mirror; the mirrored pan was restored at
-the user's request): the *invariant* holds — both panes always show the same physical region and
-pan together. The bottom pane mirrors each board's **contents** in place around its own centre
-(so boards keep their place between the panes) and mirrors its **view window** around the middle
-of the **first board**, so panning one pane drags the other the opposite way on screen — drag the
-top left and the bottom goes right — restoring the original Story 3.5 feel. The mirror axis is
-the first board's middle (not the old whole-viewport board-centre mirror, which slid the frame
-off-board at a non-zero origin), so the first board reads identically on both sides and stays put
-while panning; boards stacked above it mirror around that axis on the bottom pane. Vertical
-panning is not mirrored — the axis is vertical.
+Note (updated with the whole-set mirror): the *invariant* holds — both panes always show the
+same physical region and pan together. The bottom pane reflects the **whole design** — every
+board, pad, wire end and label — through **one mirror axis** (the design's `axisX`, set to the
+boards' union middle when the design's view is first created and sticky for its lifetime), and
+its **view window** reflects through the same axis. Panning one pane therefore drags the other
+the opposite way on screen — drag the top left and the bottom goes right. The axis cancels out
+of what is visible (content and window share it) but must be consistent across every pane job
+and stable mid-gesture: a live axis would make a dragged board freeze on screen when it drags
+past the union's edge. Vertical panning is not mirrored — the axis is vertical.
 
 **Story 3.6 — Board and pad colours** (implemented)
 As a user, I want the board and pad colours specified so that the workspace reads consistently and
@@ -1202,6 +1201,15 @@ plus an incrementing number, counting up from the highest number in use. A board
 titles its settings block, its component block, its net block, and its section of the
 net-list export.
 
+Implemented (board name labels): once a second board exists, each board also wears its
+name on the canvas — drawn off the board's **top-left** corner on the top pane and its
+**top-right** on the bottom pane. The bottom pane reflects the whole design, so the label
+hangs off the reflected body's screen-right edge (the reflection of the physical left
+edge). The first board's label falls back to the design title, the same `name || title`
+fallback the lists use. Single-board designs draw no label — the board is the design. The
+labels are annotations: they follow the board when it is dragged and are not interactive;
+renaming stays in the settings' name field.
+
 Decided (cross-board wiring): the Future Ideas note "Wire board to board" moves up into
 this feature — a wire may run from a pad on one board to a pad on another. Cross-board
 wires go into their **own single net list** (one block for the whole design, with the usual
@@ -1222,8 +1230,9 @@ versions still read new files. **File > Add board** stacks a new board one pad c
 topmost board's border (aligned to its origin, named "<design> N" counting up from the
 highest suffix in use; one undo entry), and the workspace reframes to show every board when
 the new one would otherwise be off-view. Both panes render all boards: the view fits, clamps, zooms and pans to
-the union of the boards' pad fields, and the bottom pane mirrors each board in place around
-its own centre (boards keep their place between the panes — see the note on Story 3.5). The
+the union of the boards' pad fields, and the bottom pane reflects the WHOLE SET through one
+design axis — the arrangement seen from underneath, an E reads as a 3 (see the note on
+Story 3.5). The
 board under the cursor is the working board: placement, wiring, joint pins, drag and delete
 all target the board containing the point (outside every board, the first board answers, as
 before), reference designators number per board, and wires/components are found across all

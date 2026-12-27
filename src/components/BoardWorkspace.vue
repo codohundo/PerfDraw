@@ -40,16 +40,26 @@ import { uid } from '../utils/uid'
  * Both panes share one physical viewport (Story 3.5): the bottom side is
  * the mirror of the top, so both panes stay on the same physical part of
  * the design while panning and zooming together. Wheel zooms both (Story
- * 3.4). Story 12.6: each pane renders every board of the design, and the
- * bottom pane mirrors each board in place around its own centre — boards
- * keep their place between the panes instead of the whole design flipping
- * as one.
+ * 3.4). Each pane renders every board of the design, and the bottom pane
+ * reflects the WHOLE SET around one design axis (axisX below) — the back
+ * side is the same layout seen from underneath: an E-shaped arrangement
+ * reads as a 3, and cross-board wires line up because every board (and
+ * every wire end) transforms through the one reflection.
  */
 
 interface View {
   cx: number // physical board x at viewport center
   cy: number
   zoom: number
+  /**
+   * The design's mirror axis: the bottom pane reflects physical x around
+   * it (display = 2*axisX - x). Sticky per design — set when the view is
+   * first created — because it cancels out of what is visible (content and
+   * viewBox reflect through the SAME axis) but must never move mid-gesture:
+   * a live axis (e.g. the union centre) would make a dragged board freeze
+   * on screen when it drags past the union's edge.
+   */
+  axisX: number
 }
 
 const workspace = useWorkspaceStore()
@@ -104,6 +114,9 @@ function ensureView(): View {
       cx: u.minX + (u.maxX - u.minX + 1) / 2,
       cy: u.minY + (u.maxY - u.minY + 1) / 2,
       zoom: 0.9,
+      // The mirror axis starts at the union's middle — the same spot the
+      // view centres on — and stays put for the design's lifetime.
+      axisX: u.minX + (u.maxX - u.minX + 1) / 2,
     }
   }
   return views[id]
@@ -389,25 +402,23 @@ function unitsPerPixel(side: 'top' | 'bottom'): number {
 }
 
 /**
- * Story 3.5 (restored): reflect a physical x around the middle of the FIRST
- * board — the mirror axis the user chose. The bottom pane's viewBox is the
- * mirror of the top's around this axis, so the two panes drag opposite on
- * screen while the first board stays put (its mirror maps the board onto
- * itself). Board contents keep their per-board in-place mirror; this only
- * mirrors the view window.
+ * Reflect a physical x across the design's mirror axis (Story 12.6's
+ * whole-set model): the bottom pane is the design seen from underneath, so
+ * EVERY display coordinate — board bodies, pads, wires, the viewBox itself —
+ * runs through this one reflection. Content and viewBox share the axis, so
+ * the bottom pane always shows the mirror of exactly the physical window
+ * the top pane shows.
  */
 function mirrorX(physical: number): number {
-  const b = boards.value[0]
-  if (!b) return physical
-  return 2 * b.originX + b.width - 1 - physical
+  return 2 * view.value.axisX - physical
 }
 
 /**
- * Story 3.5 (restored) + Story 12.6: the top pane uses the plain shared view
- * rectangle. The bottom pane mirrors that rectangle around the first board's
- * middle (mirrorX), which is what makes panning one pane drag the other the
- * opposite way on screen. Each board's content still mirrors in place
- * (BoardSide), so the first board reads identically on both sides.
+ * Story 3.5 (restored): the top pane uses the plain shared view rectangle.
+ * The bottom pane mirrors that rectangle through the design axis (mirrorX),
+ * which is what makes panning one pane drag the other the opposite way on
+ * screen. Board content reflects through the SAME axis (BoardSide), so the
+ * two panes show one physical window from the two sides of the set.
  */
 function viewBoxFor(side: 'top' | 'bottom'): string {
   const vw = unionWidth() / view.value.zoom
@@ -466,23 +477,19 @@ function pointFromEvent(
   const ctm = svg?.getScreenCTM()
   if (!el || !svg || !ctm) return { x: 0, y: 0 }
   const p = new DOMPoint(event.clientX, event.clientY).matrixTransform(ctm.inverse())
-  // Story 12.6: the bottom pane mirrors each board in place, and an
-  // in-place mirror maps a board's pad field onto itself — so the board
-  // under a display point is the same board as on the top pane. Undo that
-  // board's mirror to get the physical point (outside every board, the
-  // first board answers, matching the ghost's fallback).
-  const b = boardAt(boards.value, p.x, p.y)
-  const physX = side === 'bottom' ? 2 * b.originX + b.width - 1 - p.x : p.x
+  // Story 12.6: the bottom pane reflects the WHOLE design through the one
+  // mirror axis, so undoing it is a single uniform reflection — no per-board
+  // lookup. The physical point lands where the user sees the pad, on any
+  // board, of any size.
+  const physX = side === 'bottom' ? mirrorX(p.x) : p.x
   return { x: Math.round(physX), y: Math.round(p.y) }
 }
 
 /**
  * Story 12.6: the unrounded display point of an event in a pane's SVG —
- * no mirror undo, no grid snap. The bottom pane mirrors each board in
- * place, and a board's pad field maps onto itself under that mirror, so
- * display coordinates hit-test against the mirrored body rects directly
- * (boardBorderAt) and the drag only needs pixel deltas, never a physical
- * point.
+ * no mirror undo, no grid snap. Callers that need physical coordinates
+ * (board hit-tests) reflect the bottom pane's point through the design's
+ * mirror axis first; board drags use pixel deltas plus the pane's sign.
  */
 function displayPoint(
   side: 'top' | 'bottom',
@@ -962,8 +969,8 @@ function onWheel(side: 'top' | 'bottom', event: WheelEvent): void {
   // pane labels or stale pane sizes do to the layout — the manual pixel
   // math drifted in single-side view, where the pane's aspect ratio differs
   // from the side-by-side layout (the same reason pointFromEvent uses the
-  // CTM). Story 3.5: the bottom pane's viewBox mirrors the view around the
-  // first board's middle, so its anchor is computed in that mirrored space.
+  // CTM). Story 3.5: the bottom pane's viewBox mirrors the view through the
+  // design's mirror axis, so its anchor is computed in that mirrored space.
   const svg = el.querySelector<SVGSVGElement>('svg')
   const ctm = svg?.getScreenCTM()
   if (!svg || !ctm) return
@@ -1019,10 +1026,16 @@ function onMouseDown(side: 'top' | 'bottom', event: MouseEvent): void {
       ui.setPinned(null)
       // Story 12.6: a press on a board's border margin (its body outside
       // the pad field) starts a board drag — the press that never travels
-      // stays the click that just cleared the pin.
+      // stays the click that just cleared the pin. The bottom pane reflects
+      // the whole set, so undo the reflection once and hit-test in physical
+      // coordinates, exactly as the top pane does.
       const dp = displayPoint(side, event)
       const b = dp
-        ? boardBorderAt(boards.value, dp.x, dp.y, side === 'bottom')
+        ? boardBorderAt(
+            boards.value,
+            side === 'bottom' ? mirrorX(dp.x) : dp.x,
+            dp.y,
+          )
         : null
       if (b) startBoardDrag(b, side, event)
       return
@@ -1046,8 +1059,8 @@ function onMouseMove(event: MouseEvent): void {
   drag.x = event.clientX
   drag.y = event.clientY
   drag.moved += Math.abs(dx) + Math.abs(dy)
-  // Story 3.5 (restored): the bottom pane's view is mirrored around the first
-  // board's middle, so dragging IT moves the physical centre the other way —
+  // Story 3.5 (restored): the bottom pane's view is mirrored through the
+  // design's axis, so dragging IT moves the physical centre the other way —
   // the two panes drag opposite on screen (drag the top left, the bottom goes
   // right). Dragging either pane still moves that pane's content with the
   // cursor. Vertical is not mirrored: the mirror axis is vertical.
@@ -1537,12 +1550,16 @@ function onBoardDragMove(event: MouseEvent): void {
     history.record(design)
     bd.recorded = true
   }
-  // Pixel deltas in the pane the drag started on: both panes share one
-  // view rectangle, and the mirror is display-only, so the same travel
-  // moves the board the same physical distance on either pane.
+  // Pixel deltas in the pane the drag started on. The top pane moves the
+  // board WITH the cursor; the bottom pane reflects the whole set, so its
+  // board must move AGAINST the physical x to follow the cursor on screen
+  // (drag right there -> the reflected board slides right, physically
+  // left). Vertical is never mirrored.
   const ux = unitsPerPixel(bd.side)
-  const tx = bd.origX + Math.round((event.clientX - bd.startX) * ux)
-  const ty = bd.origY + Math.round((event.clientY - bd.startY) * ux)
+  const sx = Math.round((event.clientX - bd.startX) * ux)
+  const sy = Math.round((event.clientY - bd.startY) * ux)
+  const tx = bd.side === 'top' ? bd.origX + sx : bd.origX - sx
+  const ty = bd.origY + sy
   // Story 12.6: cross-board anchoring is judged against the press frame,
   // never the board's transient mid-drag position.
   moveBoardTo(design, bd.board, tx, ty, bd.origX, bd.origY)
@@ -1642,8 +1659,10 @@ onBeforeUnmount(() => {
           :boards="boards"
           :nets="designNets"
           :mirror="false"
+          :mirror-axis="view.axisX"
           :view-box="viewBoxFor('top')"
           label="Top side"
+          :design-title="workspace.activeDesign?.title ?? ''"
           :ghost="ghost.top"
           :ghost-rotation="ghostRot"
           :wire-preview="wirePreview"
@@ -1667,8 +1686,10 @@ onBeforeUnmount(() => {
           :boards="boards"
           :nets="designNets"
           :mirror="true"
+          :mirror-axis="view.axisX"
           :view-box="viewBoxFor('bottom')"
           label="Bottom side"
+          :design-title="workspace.activeDesign?.title ?? ''"
           :ghost="ghost.bottom"
           :ghost-rotation="ghostRot"
           :wire-preview="wirePreview"

@@ -270,17 +270,16 @@ export function rectOverlapsBoards(
 /**
  * Story 12.6: the board whose BORDER margin — its drawn body outside the
  * pad field — contains the point, or null when the point sits on any
- * board's pad field or outside every body. The bottom pane mirrors each
- * board in place, so with mirror=true the body rect is tested mirrored
- * around the board's own centre: the physical RIGHT border lands on the
- * left there. Board drag starts on these presses (Story 12.6); presses on
- * a pad field belong to the pane's usual jobs.
+ * board's pad field or outside every body. The point is PHYSICAL: the
+ * bottom pane reflects the whole set through one axis and the caller
+ * undoes that reflection before calling, so both panes hit-test the same
+ * body rects. Board drag starts on these presses; presses on a pad field
+ * belong to the pane's usual jobs.
  */
 export function boardBorderAt(
   boards: BoardState[],
   x: number,
   y: number,
-  mirror: boolean,
 ): BoardState | null {
   // The pad field wins: a point over any board's pads belongs to that
   // board's pane jobs, never to a border drag. (Bodies no longer overlap -
@@ -297,10 +296,8 @@ export function boardBorderAt(
     }
   }
   for (const b of boards) {
-    const left = mirror ? b.originX - b.border.right : b.originX - b.border.left
-    const right = mirror
-      ? b.originX + b.width - 1 + b.border.left
-      : b.originX + b.width - 1 + b.border.right
+    const left = b.originX - b.border.left
+    const right = b.originX + b.width - 1 + b.border.right
     if (
       x >= left &&
       x <= right &&
