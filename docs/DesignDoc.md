@@ -1460,7 +1460,6 @@ the 0.1" default.
 ## Future Ideas (not planned for v1)
 
 - Electrical rule checking (e.g., short detection) — no plan at this time.
-- ~~Lock the board size~~ — promoted to Epic 12 (Story 12.1).
 - Configurable label orientation/placement in the component editor — the author of a part picks
   where (and which way up) the reference designator and part name sit on the body, instead of
   every part inheriting the fixed top/bottom-edge anchoring of Story 9.7. (Pin number/name
@@ -1471,19 +1470,13 @@ the 0.1" default.
 - Show the board's physical size — the pad count is known and the pitch is fixed at 0.1", but the
   design never states its real-world dimensions; surface them (e.g. in the board label or settings)
   alongside the inch read-out of Story 9.4.
-- Configurable units — partially covered by Story 12.4 (per-board pitch); display units like mm
-  remain open.
-- ~~Configurable board pitch~~ — promoted to Epic 12 (Story 12.4).
-- Board templates (e.g. breadboard) — predefined pad layouts beyond the plain perfboard rectangle:
-  stripboard breaks, custom footprints. The breadboard case is now Epic 12 (Story 12.8); the rest
-  stays here — templates would supply the pad grid (and possibly occupancy rules) a design starts
-  from, instead of every board being a blank 0.1" rectangle.
-- ~~Multi-board design~~ — promoted to Epic 12 (Stories 12.6/12.7).
-- Wire board to board — direct board-to-board wiring (a wire from a pad on one board to a pad
-  on another, collected into a single separate net list with transitive highlight merging) is
-  promoted to Epic 12 (Stories 12.6/12.7). What stays here: the richer harness/cable notion —
-  named endpoints on each board that join into nets spanning the boards, so a wire leaving
-  board A can be tracked to its mate on board B.
+- Configurable units — display units like mm remain open (Story 12.4 covered per-board pitch).
+- Board templates beyond the breadboard — stripboard breaks, custom footprints. (The breadboard
+  case landed in Epic 12, Story 12.8.) Templates would supply the pad grid (and possibly
+  occupancy rules) a design starts from, instead of every board being a blank 0.1" rectangle.
+- Harness/cable notion — named endpoints on each board that join into nets spanning the boards,
+  so a wire leaving board A can be tracked to its mate on board B. (Direct board-to-board
+  wiring landed in Epic 12, Stories 12.6/12.7.)
 - Multiple library folders / custom user libraries — v1 uses a single library folder.
 - Net labels drawn directly on the board (naming happens in the net list panel, Story 7.3).
 - Backend persistence / multi-user collaboration.
