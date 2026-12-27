@@ -957,34 +957,41 @@ function onWheel(side: 'top' | 'bottom', event: WheelEvent): void {
     manhattanBend.value = manhattanBend.value === 'hv' ? 'vh' : 'hv'
     return
   }
-  const rect = el.getBoundingClientRect()
-  const px = event.clientX - rect.left
-  const py = event.clientY - rect.top
-  const ux = unitsPerPixel(side)
-
-  // Physical board point under the cursor before zooming. Story 3.5
-  // (restored): the bottom pane's view is mirrored around the first board's
-  // middle, so its display point maps to a different physical point — undo
-  // that mirror so the zoom anchors on the spot the user actually sees.
-  const vw = unionWidth() / view.value.zoom
-  const vx = (side === 'top' ? view.value.cx : mirrorX(view.value.cx)) - vw / 2
-  const vy = view.value.cy - ((vw * sizes[side].h) / sizes[side].w) / 2
-  let physX = vx + px * ux
-  const physY = vy + py * ux
-  if (side === 'bottom') physX = mirrorX(physX)
+  // Story 3.4: zoom anchors at the cursor. The SVG's own screen transform
+  // gives the exact viewBox-space point under it, whatever letterboxing,
+  // pane labels or stale pane sizes do to the layout — the manual pixel
+  // math drifted in single-side view, where the pane's aspect ratio differs
+  // from the side-by-side layout (the same reason pointFromEvent uses the
+  // CTM). Story 3.5: the bottom pane's viewBox mirrors the view around the
+  // first board's middle, so its anchor is computed in that mirrored space.
+  const svg = el.querySelector<SVGSVGElement>('svg')
+  const ctm = svg?.getScreenCTM()
+  if (!svg || !ctm) return
+  const dp = new DOMPoint(event.clientX, event.clientY).matrixTransform(ctm.inverse())
 
   const factor = event.deltaY < 0 ? 1.15 : 1 / 1.15
+  const oldZoom = view.value.zoom
   view.value.zoom *= factor
   clampView()
+  // The factor actually applied — clampView may have hit the zoom limits.
+  const f = view.value.zoom / oldZoom
 
-  // Keep that physical point under the cursor after zooming.
-  const uxNew = unitsPerPixel(side)
-  const vwNew = unionWidth() / view.value.zoom
-  const vhNew = (vwNew * sizes[side].h) / sizes[side].w
-  const vxNew = (side === 'top' ? physX : mirrorX(physX)) - px * uxNew
-  const vyNew = physY - py * uxNew
-  view.value.cx = side === 'top' ? vxNew + vwNew / 2 : mirrorX(vxNew + vwNew / 2)
-  view.value.cy = vyNew + vhNew / 2
+  // Keep the cursor's point fixed. Zooming in multiplies the zoom by f, so
+  // the visible width shrinks to 1/f of its old size; the centre must move
+  // toward the cursor's point by (1 - 1/f) of the way (NOT (1 - f) — that
+  // only agrees at the exact centre, which is why a wrong sign there looked
+  // fine until the cursor sat off-centre). The bottom pane's centre lives in
+  // the mirrored space (mirrorX of cx); shift it there and map back.
+  // Vertical is never mirrored.
+  const g = 1 - 1 / f
+  const v = view.value
+  if (side === 'top') {
+    v.cx += (dp.x - v.cx) * g
+  } else {
+    const m = mirrorX(v.cx)
+    v.cx = mirrorX(m + (dp.x - m) * g)
+  }
+  v.cy += (dp.y - v.cy) * g
   clampView()
 }
 

@@ -200,6 +200,14 @@ shifted away from where I clicked it.
 As a user, I want to zoom the view in and out with the mouse wheel, so that I can work on fine
 detail or see the whole board.
 
+Implemented: the zoom anchors at the cursor — the point under the mouse stays put while the
+view scales. The anchor is computed through the SVG's own screen transform (the same pattern
+pad-snapping uses), so it stays exact whatever letterboxing, pane labels or stale pane sizes
+do to the layout — including the single-side view, where the old manual pixel math anchored
+from the wrong point (the pane's aspect ratio differs from the side-by-side layout). On the
+mirrored bottom pane the anchor is computed in the pane's mirrored view space, so the point
+under the cursor holds there too.
+
 **Story 3.5 — Synchronized panning (right-drag)** (implemented)
 As a user, I want to pan by holding the right mouse button and dragging, so that I can move around
 the board. Both board views pan together such that I am always looking at the same part of the
