@@ -88,6 +88,14 @@ interface StoredSettings {
   shiftToHighlight: boolean
   shortcuts: ShortcutKeys
   labels: LabelSettings
+  /**
+   * Story 12.8: the net list's filter checkbox. On (the default) hides nets
+   * that are only untouched template copper — an empty breadboard strip or
+   * bus with no wire or pin soldered in — plus, as before, nets with no
+   * soldered joint. Persisted like the other settings; designs saved before
+   * it existed load with it on.
+   */
+  netFilter: boolean
 }
 
 export const DEFAULT_SHORTCUTS: ShortcutKeys = {
@@ -107,6 +115,7 @@ function loadSettings(): StoredSettings {
     shiftToHighlight: false,
     shortcuts: { ...DEFAULT_SHORTCUTS },
     labels: { ...DEFAULT_LABELS },
+    netFilter: true,
   }
   try {
     const raw = localStorage.getItem(SETTINGS_KEY)
@@ -117,6 +126,9 @@ function loadSettings(): StoredSettings {
     const l = (p.labels ?? {}) as Partial<LabelSettings>
     return {
       shiftToHighlight: p.shiftToHighlight === true,
+      // Story 12.8: the filter defaults to on; only an explicit false turns
+      // it off, so designs saved before it existed load with it checked.
+      netFilter: p.netFilter !== false,
       shortcuts: {
         select: shortcutOr(s.select, DEFAULT_SHORTCUTS.select),
         wire: shortcutOr(s.wire, DEFAULT_SHORTCUTS.wire),
@@ -313,6 +325,8 @@ export const useUiStore = defineStore('ui', () => {
   // --- Settings ---
   const settings = loadSettings()
   const shiftToHighlight = ref<boolean>(settings.shiftToHighlight)
+  // Story 12.8: the net list's filter checkbox, persisted (default on).
+  const netFilter = ref<boolean>(settings.netFilter)
 
   // Story 1.3: configurable shortcuts. The board workspace's key handler
   // looks these up on every press; the settings section edits them.
@@ -328,6 +342,7 @@ export const useUiStore = defineStore('ui', () => {
         shiftToHighlight: shiftToHighlight.value,
         shortcuts: { ...shortcuts },
         labels: { ...labels },
+        netFilter: netFilter.value,
       }
       localStorage.setItem(SETTINGS_KEY, JSON.stringify(payload))
     } catch {
@@ -337,6 +352,12 @@ export const useUiStore = defineStore('ui', () => {
 
   function setShiftToHighlight(on: boolean): void {
     shiftToHighlight.value = on
+    saveSettings()
+  }
+
+  /** Story 12.8: flip the net list's filter checkbox; it persists. */
+  function setNetFilter(on: boolean): void {
+    netFilter.value = on
     saveSettings()
   }
 
@@ -385,6 +406,8 @@ export const useUiStore = defineStore('ui', () => {
     setWireRouting,
     shiftToHighlight,
     setShiftToHighlight,
+    netFilter,
+    setNetFilter,
     shortcuts,
     setShortcut,
     labels,

@@ -18,6 +18,7 @@ import {
 } from '../model/wire'
 import { computeNets, netKey, type Net, type NetPin } from '../model/nets'
 import { pinLabelPlacement } from '../model/component'
+import type { BoardTemplate } from '../model/boardTemplates'
 import { useLibraryStore } from '../stores/library'
 import { useUiStore } from '../stores/ui'
 
@@ -55,6 +56,14 @@ const props = defineProps<{
    * labels draw either way.
    */
   showHoles: boolean
+  /**
+   * Story 12.8: the board's breadboard template, or null for a plain
+   * perfboard. When present, the pad set comes from the template's holes (not
+   * the full rectangle) and the channel groove + bus rail lines draw. The
+   * workspace resolves board.template through getBoardTemplate and passes it
+   * to both panes.
+   */
+  template: BoardTemplate | null
   mirror: boolean
   viewBox: string
   label: string
@@ -104,12 +113,51 @@ const mySide = props.mirror ? 'bottom' : 'top'
 
 const pads = computed(() => {
   const list: Array<{ x: number; y: number }> = []
+  // Story 12.8: a breadboard template supplies the hole set (with its bus
+  // group gaps and the centre channel left empty); a perfboard is the full
+  // rectangle. Template holes are local (0-based); the board places them at
+  // its origin, and screenX mirrors the bottom pane as always.
+  if (props.template) {
+    for (const [x, y] of props.template.pads) {
+      list.push({ x: screenX(props.originX + x), y: props.originY + y })
+    }
+    return list
+  }
   for (let y = props.originY; y < props.originY + props.height; y++) {
     for (let x = props.originX; x < props.originX + props.width; x++) {
       list.push({ x: screenX(x), y })
     }
   }
   return list
+})
+
+/**
+ * Story 12.8: the breadboard's drawn markings — the centre channel groove and
+ * the power-bus rail lines (red +, blue -). Both are full-width horizontal
+ * bands, so the bottom pane's mirror leaves them visually unchanged. Null on
+ * a perfboard, which draws neither.
+ */
+const bbDecor = computed(() => {
+  const t = props.template
+  if (!t) return null
+  // Same extent as the board body rect: the mirrored frame on the bottom pane.
+  const x = props.mirror ? -props.border.right : props.originX - props.border.left
+  const w = props.width - 1 + props.border.left + props.border.right
+  return {
+    channel: {
+      x,
+      // The groove covers the empty channel rows, half a pitch beyond each end.
+      y: props.originY + t.channel.y0 - 0.5,
+      w,
+      h: t.channel.y1 - t.channel.y0 + 1,
+    },
+    buses: t.busRows.map((b) => ({
+      x1: x,
+      x2: x + w,
+      y: props.originY + b.y,
+      color: b.color,
+    })),
+  }
 })
 
 /**
@@ -402,7 +450,18 @@ const physicalPins = computed<NetPin[]>(() => {
   return out
 })
 
-const nets = computed(() => computeNets(props.wires, physicalPins.value))
+// Story 12.8: the breadboard's internal connections — the tie-point strips and
+// bus groups that are always one node — in physical board coordinates, so this
+// pane's net computation matches the net list's (one truth). A perfboard has no
+// template, hence no groups.
+const netGroups = computed(() => {
+  if (!props.template) return []
+  return props.template.groups.map((g) =>
+    g.map(([x, y]) => ({ x: props.originX + x, y: props.originY + y })),
+  )
+})
+
+const nets = computed(() => computeNets(props.wires, physicalPins.value, netGroups.value))
 
 const netOfWire = computed(() => {
   const m = new Map<string, Net>()
@@ -443,12 +502,15 @@ watchEffect(() => {
   }
   const pad = hoveredPad.value
   if (pad !== null) {
-    // A pad has no "segment": pad hover always shows the whole net.
+    // A pad has no "segment": pad hover always shows the whole net. Story
+    // 12.8: template copper (a strip or bus pad) counts too, so hovering an
+    // untouched breadboard hole still lights its strip's net.
     const net =
       nets.value.find(
         (n) =>
           n.pins.some((p) => `${p.x},${p.y}` === pad) ||
-          n.pads.some((p) => !p.via && `${p.x},${p.y}` === pad),
+          n.pads.some((p) => !p.via && `${p.x},${p.y}` === pad) ||
+          n.templatePads.some((p) => `${p.x},${p.y}` === pad),
       ) ?? null
     ui.setHoverNetKey(net ? netKey(net) : null)
     myHoverTarget = 'net'
@@ -581,9 +643,20 @@ const netHi = computed(() => {
   if (!key) return null
   const n = nets.value.find((net) => netKey(net) === key)
   if (!n) return null
+  // Story 12.8: light the template copper too — the whole tie-point strip or
+  // bus the net spans — not just its soldered ends. A pad soldered into the
+  // template appears in both lists, so dedupe by pad (the circles key on it).
+  const seen = new Set<string>()
+  const pads: Array<{ x: number; y: number; via: boolean }> = []
+  for (const p of [...n.pads, ...n.templatePads]) {
+    const k = `${p.x},${p.y}`
+    if (seen.has(k)) continue
+    seen.add(k)
+    pads.push({ x: screenX(p.x), y: p.y, via: p.via })
+  }
   return {
     wires: drawnWires.value.filter((w) => n.wireIds.includes(w.id)),
-    pads: n.pads.map((p) => ({ x: screenX(p.x), y: p.y, via: p.via })),
+    pads,
     pins: n.pins.map((p) => ({ x: screenX(p.x), y: p.y })),
   }
 })
@@ -606,12 +679,36 @@ const netHi = computed(() => {
            origin (Story 9.6 bug). -->
       <rect
         class="board-body"
+        :class="{ 'bb-body': !!template }"
         :x="mirror ? -props.border.right : originX - props.border.left"
         :y="originY - props.border.top"
         :width="width - 1 + props.border.left + props.border.right"
         :height="height - 1 + props.border.top + props.border.bottom"
         rx="0.8"
       />
+      <!-- Story 12.8: the breadboard's markings, drawn under the pads — the
+           centre channel groove and the power-bus rail lines. A perfboard
+           (template null) draws neither. -->
+      <template v-if="bbDecor">
+        <rect
+          class="bb-channel"
+          :x="bbDecor.channel.x"
+          :y="bbDecor.channel.y"
+          :width="bbDecor.channel.w"
+          :height="bbDecor.channel.h"
+          rx="0.3"
+        />
+        <line
+          v-for="(b, i) in bbDecor.buses"
+          :key="`bus${i}`"
+          :x1="b.x1"
+          :x2="b.x2"
+          :y1="b.y"
+          :y2="b.y"
+          class="bb-bus"
+          :class="b.color === 'red' ? 'bb-bus-red' : 'bb-bus-blue'"
+        />
+      </template>
       <!-- Story 12.5: the pad marks, drawn as two independent pieces. The
            golden ring follows this side's pad setting — hollow when the holes
            are on (the dark dot fills the centre), solid copper when they are
@@ -845,6 +942,33 @@ const netHi = computed(() => {
   fill: #23402f;
   stroke: rgba(255, 255, 255, 0.18);
   stroke-width: 0.15;
+}
+
+/* Story 12.8: a breadboard template swaps the perfboard green for the pale
+   beige of a real solderless board (a recorded colour decision — Story 3.6
+   governs the perfboard green, this is the breadboard body). */
+.bb-body {
+  fill: #d6d2c4;
+  stroke: rgba(0, 0, 0, 0.3);
+}
+
+/* Story 12.8: the centre channel — the groove a DIP straddles, drawn as a
+   darker band across the empty rows between the two tie banks. */
+.bb-channel {
+  fill: #b3ac99;
+  stroke: none;
+}
+
+/* Story 12.8: the power-bus rail lines — red for +, blue for -, one per rail
+   row, running the board's length under the bus holes. */
+.bb-bus {
+  stroke-width: 0.14;
+}
+.bb-bus-red {
+  stroke: #c23b2e;
+}
+.bb-bus-blue {
+  stroke: #2f5fc2;
 }
 
 /* Story 12.5: the golden pad ring with the holes on — a hollow copper ring;

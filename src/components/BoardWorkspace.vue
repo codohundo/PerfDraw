@@ -24,6 +24,7 @@ import {
 } from '../model/wire'
 import { defaultRefPrefix, nextRef } from '../model/refprefix'
 import { isPinPart } from '../model/component'
+import { getBoardTemplate, isBreadboard } from '../model/boardTemplates'
 import { useDesignEdits } from '../composables/useDesignEdits'
 import { useHistoryStore } from '../stores/history'
 import { uid } from '../utils/uid'
@@ -51,6 +52,9 @@ const { deletePinned } = useDesignEdits()
 const history = useHistoryStore()
 const board = computed(() => workspace.activeDesign?.board ?? createDefaultBoard())
 const wires = computed(() => workspace.activeDesign?.wires ?? [])
+// Story 12.8: the active board's breadboard template (null = plain perfboard),
+// resolved once and handed to both panes for rendering.
+const boardTemplate = computed(() => getBoardTemplate(board.value.template))
 
 // View state per design so switching tabs keeps each design's framing.
 const views = reactive<Record<number, View>>({})
@@ -431,8 +435,12 @@ function placeAt(side: 'top' | 'bottom', event: MouseEvent): void {
   history.record(design)
   // Story 3.3: keep it on the board, growing the board if needed. Story
   // 12.1: with the size locked the board never grows — an off-edge placement
-  // still commits, the component just hangs off the edge.
-  if (!design.board.lockSize) fitPlacement(design.board, placed, comp)
+  // still commits, the component just hangs off the edge. Story 12.8: a
+  // breadboard is fixed, so it never grows either (off-edge parts hang off,
+  // exactly like a locked board).
+  if (!design.board.lockSize && !isBreadboard(design.board)) {
+    fitPlacement(design.board, placed, comp)
+  }
   design.board.components.push(placed)
   // Placement is sticky: the component stays on the cursor so the user can
   // place copies until they pick another component or press Escape (which
@@ -1258,6 +1266,7 @@ onBeforeUnmount(() => {
           :border="board.border"
           :has-pads="board.padsTop"
           :show-holes="board.showHoles"
+          :template="boardTemplate"
           :mirror="false"
           :view-box="viewBoxFor('top')"
           label="Top side"
@@ -1290,6 +1299,7 @@ onBeforeUnmount(() => {
           :border="board.border"
           :has-pads="board.padsBottom"
           :show-holes="board.showHoles"
+          :template="boardTemplate"
           :mirror="true"
           :view-box="viewBoxFor('bottom')"
           label="Bottom side"

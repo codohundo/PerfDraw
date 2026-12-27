@@ -63,6 +63,8 @@ export function serializeDesigns(
         showHoles: d.board.showHoles,
         // Story 12.1: the size lock is part of the board's saved state.
         lockSize: d.board.lockSize === true,
+        // Story 12.8: the board's template id ('' = the plain perfboard).
+        template: d.board.template,
       },
       wires: d.wires.map((w) => ({ ...w })),
       netNames: { ...(d.netNames ?? {}) },
@@ -104,6 +106,10 @@ function normalizeBoard(raw: unknown): BoardState {
       // Files saved before the size lock existed have no lockSize; it
       // defaults to off, matching the old always-expand behaviour.
       const lockSize = b.lockSize === true
+      // Files saved before breadboards existed have no template; it defaults
+      // to the plain perfboard. An id no bundled template answers to resolves
+      // as the perfboard too (getBoardTemplate), so it is stored as-is.
+      const template = typeof b.template === 'string' ? b.template : ''
       // Files saved before the border existed drew the classic 1.5-pad
       // margin; a bad stored value falls back to the same default. The
       // uniform-number form (an earlier iteration) loads as all sides equal.
@@ -154,6 +160,7 @@ function normalizeBoard(raw: unknown): BoardState {
         padsBottom,
         showHoles,
         lockSize,
+        template,
       }
     }
   }

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import CompList from './CompList.vue'
 import NetList from './NetList.vue'
 import { useDesignEdits } from '../composables/useDesignEdits'
@@ -7,6 +7,7 @@ import { useHistoryStore } from '../stores/history'
 import { useUiStore } from '../stores/ui'
 import { useWorkspaceStore } from '../stores/workspace'
 import { WIRE_PALETTE, type ManhattanBend, type WireRouting, type WireSize } from '../model/wire'
+import { boardTemplates, isBreadboard, type BoardTemplate } from '../model/boardTemplates'
 
 /**
  * Left toolbar (Epic 9, Story 9.1): three exclusive states — Select, Wire
@@ -86,6 +87,13 @@ const MAX_BOARD = 250
 const board = computed(() => workspace.activeDesign?.board ?? null)
 
 /**
+ * Story 12.8: a breadboard runs a fixed template, so its size is not editable
+ * — the size inputs, resize arrows and trim buttons all stand down. Perfboards
+ * resize as before. (More holes means more boards; that is Story 12.6/12.7.)
+ */
+const boardFixed = computed(() => (board.value ? isBreadboard(board.value) : false))
+
+/**
  * Story 12.2: real-board presets. The pad counts are the accurate numbers,
  * taken from measuring physical boards — the quoted physical sizes include a
  * border whose width differs between boards, so the presets store pad counts
@@ -97,25 +105,87 @@ const BOARD_PRESETS: Array<{ label: string; width: number; height: number }> = [
   { label: '30 cm × 20 cm — 114 × 77 pads', width: 114, height: 77 },
 ]
 
+type PresetOption =
+  | { kind: 'perfboard'; label: string; width: number; height: number }
+  | { kind: 'breadboard'; label: string; template: BoardTemplate }
+
+/**
+ * Story 12.8: the preset dropdown's options — the perfboard sizes first, then
+ * the breadboard templates. A perfboard entry resizes the rectangle (and
+ * clears any breadboard template back to plain); a breadboard entry switches
+ * the board onto that template, a layout change big enough to confirm.
+ */
+const PRESET_OPTIONS: PresetOption[] = [
+  ...BOARD_PRESETS.map((p) => ({ kind: 'perfboard' as const, ...p })),
+  ...boardTemplates().map((t) => ({ kind: 'breadboard' as const, label: t.label, template: t })),
+]
+
+/**
+ * Story 12.8: the breadboard preset awaiting confirmation, and the confirm
+ * dialog's "Clear board" choice (checked by default — a perfboard layout does
+ * not map onto a breadboard's strips, so clearing is the safe default).
+ */
+const pendingBreadboard = ref<BoardTemplate | null>(null)
+const clearBoard = ref(true)
+
 /**
  * Apply the picked preset as one undo entry (like the size inputs). The
  * select resets to its placeholder afterwards — a preset is an action, not a
  * standing value, since the board can be edited away from it. Works while
  * the size is locked: the lock guards automatic growth, not explicit resizes.
+ *
+ * Story 12.8: a breadboard entry does not apply directly — it opens the
+ * confirm dialog, because the board's whole pad layout changes. A perfboard
+ * entry still resizes immediately and clears any breadboard template, so the
+ * board goes back to the plain pad rectangle.
  */
 function onPresetChange(event: Event): void {
   const input = event.target as HTMLSelectElement
-  const preset = BOARD_PRESETS.find((p) => p.label === input.value)
+  const option = PRESET_OPTIONS.find((p) => p.label === input.value)
   input.value = ''
+  if (!option) return
+  if (option.kind === 'breadboard') {
+    pendingBreadboard.value = option.template
+    clearBoard.value = true
+    return
+  }
   const b = board.value
   const design = workspace.activeDesign
-  if (!preset || !b || !design) return
-  const width = Math.min(MAX_BOARD, preset.width)
-  const height = Math.min(MAX_BOARD, preset.height)
-  if (width === b.width && height === b.height) return
+  if (!b || !design) return
+  const width = Math.min(MAX_BOARD, option.width)
+  const height = Math.min(MAX_BOARD, option.height)
+  if (width === b.width && height === b.height && b.template === '') return
   useHistoryStore().record(design)
+  b.template = ''
   b.width = width
   b.height = height
+}
+
+/**
+ * Story 12.8: confirm the switch to the pending breadboard — one undo entry
+ * for the whole change. The board takes the template's size at the origin;
+ * with "Clear board" checked (the default) the parts and wires go too. A
+ * breadboard is worked one side at a time, so the view also drops to the
+ * single-pane view (session state, like any view switch — not part of the
+ * undo entry).
+ */
+function applyBreadboard(): void {
+  const template = pendingBreadboard.value
+  pendingBreadboard.value = null
+  const design = workspace.activeDesign
+  if (!template || !design) return
+  const b = design.board
+  useHistoryStore().record(design)
+  b.template = template.id
+  b.width = template.width
+  b.height = template.height
+  b.originX = 0
+  b.originY = 0
+  if (clearBoard.value) {
+    b.components = []
+    design.wires = []
+  }
+  ui.setBoardView('single')
 }
 
 // Story 9.6: board trimming lives with the board-size inputs.
@@ -136,6 +206,14 @@ const trimState = computed(() => {
     }
   }
   const b = design.board
+  // Story 12.8: a breadboard is fixed — no growing, trimming or shrink-to-fit
+  // in any direction, so every resize button is disabled.
+  if (isBreadboard(b)) {
+    return {
+      addLeft: false, addRight: false, addTop: false, addBottom: false,
+      left: false, right: false, top: false, bottom: false, fit: false,
+    }
+  }
   const box = edits.usedBounds(design)
   return {
     // Growing is always allowed short of the sanity bound (same cap the
@@ -441,7 +519,8 @@ function onLabelChange(key: 'refs' | 'partNames' | 'pinNumbers' | 'pinNames', ev
               :min="MIN_BOARD"
               :max="MAX_BOARD"
               :value="board.width"
-              :title="`${board.width} pads = ${inches(board.width)}`"
+              :disabled="boardFixed"
+              :title="boardFixed ? 'The breadboard template fixes the board size' : `${board.width} pads = ${inches(board.width)}`"
               @change="onSizeChange('width', $event)"
             />
           </div>
@@ -453,7 +532,8 @@ function onLabelChange(key: 'refs' | 'partNames' | 'pinNumbers' | 'pinNames', ev
               :min="MIN_BOARD"
               :max="MAX_BOARD"
               :value="board.height"
-              :title="`${board.height} pads = ${inches(board.height)}`"
+              :disabled="boardFixed"
+              :title="boardFixed ? 'The breadboard template fixes the board size' : `${board.height} pads = ${inches(board.height)}`"
               @change="onSizeChange('height', $event)"
             />
           </div>
@@ -464,16 +544,18 @@ function onLabelChange(key: 'refs' | 'partNames' | 'pinNumbers' | 'pinNames', ev
                design, defaults to 0.1", and drives the read-outs above. The
                input returns with the pitch work (Stories 12.10/12.11). -->
 
-          <!-- Story 12.2: real-board presets — pick one, the board resizes. -->
+          <!-- Story 12.2: real-board presets — pick one, the board resizes.
+               Story 12.8: the breadboard templates join the list; picking one
+               opens the confirm dialog (the whole pad layout changes). -->
           <div class="group">
             <span class="group-label">Preset</span>
             <select
               class="size-input preset-input"
-              title="Start from a real board: the preset sets the board size in pads"
+              title="Start from a real board: a perfboard preset sets the size in pads, a breadboard switches the board to that template"
               @change="onPresetChange"
             >
               <option value="">Choose a board preset…</option>
-              <option v-for="p in BOARD_PRESETS" :key="p.label" :value="p.label">
+              <option v-for="p in PRESET_OPTIONS" :key="p.label" :value="p.label">
                 {{ p.label }}
               </option>
             </select>
@@ -721,6 +803,39 @@ function onLabelChange(key: 'refs' | 'partNames' | 'pinNumbers' | 'pinNames', ev
          always visible in the strip at the bottom of the toolbar. -->
     <CompList />
     <NetList />
+
+    <!-- Story 12.8: switching to a breadboard changes the board's whole pad
+         layout, so it is confirmed. Teleported to the body so the overlay
+         covers the viewport regardless of the toolbar's place in the layout.
+         "Clear board" is checked by default: a perfboard layout does not map
+         onto a breadboard's strips, so clearing is the safe default; unchecking
+         keeps the parts and wires where they are. -->
+    <Teleport to="body">
+      <div v-if="pendingBreadboard" class="overlay" @click="pendingBreadboard = null">
+        <div
+          class="confirm-dialog"
+          role="dialog"
+          aria-label="Switch to breadboard"
+          @click.stop
+        >
+          <div class="confirm-title">Switch to {{ pendingBreadboard.label }}?</div>
+          <p class="confirm-text">
+            The board becomes this breadboard: its tie-point strips, bus rails
+            and centre channel replace the pad rectangle.
+          </p>
+          <label class="confirm-check">
+            <input type="checkbox" v-model="clearBoard" />
+            Clear board — remove all parts and wires
+          </label>
+          <div class="confirm-buttons">
+            <button class="confirm-cancel" @click="pendingBreadboard = null">
+              Cancel
+            </button>
+            <button class="confirm-apply" @click="applyBreadboard">Switch</button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
   </div>
 </template>
 
@@ -938,5 +1053,77 @@ function onLabelChange(key: 'refs' | 'partNames' | 'pinNumbers' | 'pinNames', ev
   width: 28px;
   text-align: center;
   text-transform: lowercase;
+}
+
+/* Story 12.8: the breadboard confirm dialog — the app's overlay/dialog chrome
+   (same pattern as the library manager), teleported to the body. */
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.confirm-dialog {
+  width: 340px;
+  max-width: calc(100vw - 32px);
+  background: #2b2b33;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+  padding: 14px;
+}
+
+.confirm-title {
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+.confirm-text {
+  margin: 0 0 10px;
+  color: rgba(255, 255, 255, 0.7);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.confirm-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 11px;
+  margin-bottom: 12px;
+  cursor: pointer;
+}
+
+.confirm-check input {
+  accent-color: #7896ff;
+}
+
+.confirm-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.confirm-buttons button {
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 5px;
+  padding: 5px 14px;
+  font-size: 11px;
+  cursor: pointer;
+  background: #3a3a44;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.confirm-apply {
+  background: #4a6cf0;
+  border-color: #4a6cf0;
+  color: #fff;
 }
 </style>

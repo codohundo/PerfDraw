@@ -48,8 +48,14 @@ function save(): void {
 function exportNetList(): void {
   const design = workspace.activeDesign
   if (!design) return
+  // Story 12.8: skip nets made of only untouched template copper — an empty
+  // breadboard strip or bus has no wire and no pin, so there is nothing to
+  // list. Nets with a wire or a pin export as before (a both-via wire counts:
+  // it has a wire). The net-list filter stays display-only.
   const text = netListText(
-    rows.value.map((r) => ({ name: r.name, points: r.points })),
+    rows.value
+      .filter((r) => r.net.wireIds.length > 0 || r.net.pins.length > 0)
+      .map((r) => ({ name: r.name, points: r.points })),
   )
   const blob = new Blob([text ? `${text}\n` : ''], { type: 'text/plain' })
   const url = URL.createObjectURL(blob)

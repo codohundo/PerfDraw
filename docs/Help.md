@@ -58,6 +58,32 @@ Each side keeps its own zoom and pan while you switch. Shortcuts: **Ctrl+S** (si
 (both), and in single view **Ctrl+1 / Ctrl+2** jump to the Top / Bottom tab (Cmd instead of Ctrl
 on macOS).
 
+### Breadboards
+
+The Preset dropdown also offers two **solderless breadboard** layouts — full-size (63 columns,
+830 tie points) and half-size (MB-102 style, 31 columns, 410 tie points). Picking one opens a
+confirm dialog: **Clear board** is checked by default, so the switch wipes the parts and wires
+(a perfboard layout does not map onto a breadboard's strips); uncheck it to keep them in place.
+The whole switch is a single undo step, and the view drops to the single-pane view — a
+breadboard is worked one side at a time.
+
+A breadboard is not a plain pad rectangle — it draws the way the real thing is:
+
+- The tie points come in **connected strips of five** — each column's a–e and f–j rows are one
+  node. A wire or a component pin landing anywhere in a strip joins that strip's net
+  automatically; you never draw the strip connections yourself.
+- The two banks are separated by the **centre channel**, sized to straddle a DIP.
+- The **power buses** run along both long edges in groups of five, marked with their red (+)
+  and blue (−) rails. A short wire drawn across a gap joins the two neighbouring bus groups.
+
+The geometry is idealized — it sits on the 0.1" grid and reads as a breadboard, but it is not
+millimetre-perfect against any one physical board; PerfDraw is for relative layout and nets.
+A breadboard runs at a **fixed size**: the size inputs, Resize arrows and Shrink-to-fit stand
+down, and placing off an edge no longer grows it. Needing more holes means adding boards — a
+multi-board design is on the way. The net list hides the empty strips and buses by default
+(the filter checkbox, now persistent, is checked); the moment you solder a wire or a pin into
+one, it appears.
+
 ## The component library
 
 The **Part menus** in the top bar are generated from the component library: one menu per
@@ -146,7 +172,10 @@ pins) is one electrical net.
 
 - The **net list** (bottom strip, under the component list) shows every net with its pads.
 - **Name a net** by typing into its row; names export with the net list.
-- **Filter** the list from its filter box.
+- **Filter** — the net list's checkbox (checked by default, and it persists) hides nets with
+  nothing soldered into them: those with no soldered joint, and — on a breadboard — the empty
+  strips and buses of untouched template copper. The moment a wire or a pin solders into a
+  strip, it appears; uncheck the box to see every net.
 - **Hover a row** to highlight that net on both board panes; click a row to keep the highlight.
 - **File → Export net list…** downloads the active design's net list as plain text.
 - Unrouted soldered ends show as red X marks in the net list.
@@ -197,7 +226,9 @@ The Settings mode carries:
 - **Board size** — width/height in pads (1–250 per side) with an inch read-out.
 - **Preset** — pick a real board (6" × 4" → 56 × 36 pads, 4" × 3" → 36 × 26, 30 cm × 20 cm →
   114 × 77) and the board resizes to it in one undoable step. The pad counts were measured
-  from physical boards; the quoted sizes include each board's border, which varies.
+  from physical boards; the quoted sizes include each board's border, which varies. The list
+  also carries the **breadboards** — picking one opens a confirm dialog, because the board's
+  whole pad layout changes (see [Breadboards](#breadboards)).
 - **Borders** — the empty margin drawn around the pad grid, in pad pitches, one box per side
   arranged in a diamond (top above, left/right in the middle, bottom below). Default 1.5, the
   classic look; 0 for boards with pads right at the edge. Purely visual — pads, snapping and

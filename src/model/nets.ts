@@ -37,6 +37,16 @@ export interface Net {
   pads: NetPad[]
   /** Pins soldered into this net. */
   pins: NetPin[]
+  /**
+   * Story 12.8: the board template's internal-connection copper this net is
+   * part of — the pads of every tie-point strip / bus group the net spans.
+   * This is template copper, not solder: it never appears in `pads` (which
+   * holds soldered points only). It gives a net of *only* untouched template
+   * copper (an empty strip or bus) a stable, unique identity for `netKey`,
+   * and lets highlighting light the whole strip, not just its soldered ends.
+   * Empty for a perfboard net.
+   */
+  templatePads: NetPad[]
 }
 
 const padKey = (x: number, y: number): string => `${x},${y}`
@@ -72,8 +82,19 @@ function makeFinder() {
 /**
  * Compute the nets of a design. `pins` are the physical positions of all
  * placed component pins (both sides — pins are physical, like pads).
+ *
+ * Story 12.8: `groups` are the board template's internal connections — each
+ * group is a set of pad coordinates that are always one node (a tie-point
+ * strip of five, a bus group). They are unioned up front, on the same
+ * union-find the wires use, so a wire or a pin landing anywhere in a strip or
+ * a bus joins that net automatically. A perfboard has no groups (the default),
+ * so this is a no-op for one.
  */
-export function computeNets(wires: Wire[], pins: NetPin[]): Net[] {
+export function computeNets(
+  wires: Wire[],
+  pins: NetPin[],
+  groups: Array<Array<{ x: number; y: number }>> = [],
+): Net[] {
   const { find, union } = makeFinder()
   // Joint cluster node for a pad; via endpoints share a per-pad "pass-through"
   // node, so a chain of segments bending through the same pad stays one wire
@@ -81,6 +102,15 @@ export function computeNets(wires: Wire[], pins: NetPin[]): Net[] {
   const cluster = (x: number, y: number): string => `c:${padKey(x, y)}`
   const viaNode = (x: number, y: number): string => `v:${padKey(x, y)}`
   const wireNodes = new Map<string, [string, string]>()
+
+  // Story 12.8: union each internal-connection group's pad clusters into one
+  // node before any wire is considered, so the template's copper is already
+  // one net when a wire or pin lands in it.
+  for (const group of groups) {
+    for (let i = 1; i < group.length; i++) {
+      union(cluster(group[0].x, group[0].y), cluster(group[i].x, group[i].y))
+    }
+  }
 
   // Epic 8 tweak: a pin (component pin or a pin the wiring tool added)
   // soldered on a pad also solders any wire tip landing on that pad — the
@@ -129,7 +159,7 @@ export function computeNets(wires: Wire[], pins: NetPin[]): Net[] {
   const netFor = (root: string): Net => {
     let net = netsByRoot.get(root)
     if (!net) {
-      net = { wireIds: [], pads: [], pins: [] }
+      net = { wireIds: [], pads: [], pins: [], templatePads: [] }
       netsByRoot.set(root, net)
     }
     return net
@@ -162,12 +192,26 @@ export function computeNets(wires: Wire[], pins: NetPin[]): Net[] {
     netFor(root).pins.push(...list)
     addPad(root, x, y, false)
   }
+  // Story 12.8: every internal-connection group's pads ride along on its net
+  // as template copper (templatePads). netFor creates the net for a group no
+  // wire or pin has touched yet — an empty strip or bus — so it still has a
+  // stable identity (netKey falls back to templatePads) and something to
+  // highlight; the net-list filter hides those untouched nets.
+  for (const group of groups) {
+    if (group.length === 0) continue
+    const root = find(cluster(group[0].x, group[0].y))
+    const net = netFor(root)
+    for (const p of group) net.templatePads.push({ x: p.x, y: p.y, via: false })
+  }
   for (const [root, pads] of padOf) netFor(root).pads.push(...pads.values())
 
-  return [...netsByRoot.values()].sort(
-    (n1, n2) =>
-      (n1.pads[0]?.x ?? 0) - (n2.pads[0]?.x ?? 0) || (n1.pads[0]?.y ?? 0) - (n2.pads[0]?.y ?? 0),
-  )
+  return [...netsByRoot.values()].sort((n1, n2) => {
+    // Story 12.8: order by the net's first copper point — a soldered pad, or
+    // for a net of only untouched template copper, the group's first pad.
+    const a = n1.pads[0] ?? n1.templatePads[0]
+    const b = n2.pads[0] ?? n2.templatePads[0]
+    return (a?.x ?? 0) - (b?.x ?? 0) || (a?.y ?? 0) - (b?.y ?? 0)
+  })
 }
 
 /** "x,y" → [x, y] numbers. */
@@ -184,7 +228,11 @@ function xy(key: string): [number, number] {
  */
 export function netKey(net: Net): string {
   const joints = net.pads.filter((p) => !p.via)
-  const src = joints.length > 0 ? joints : net.pads
+  let src = joints.length > 0 ? joints : net.pads
+  // Story 12.8: a net of only untouched template copper (an empty strip or
+  // bus) has no soldered pads; the group's own pads give it a stable, unique
+  // identity, so two empty strips never share a key.
+  if (src.length === 0) src = net.templatePads
   return [...src]
     .map((p) => padKey(p.x, p.y))
     .sort()

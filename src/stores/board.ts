@@ -85,6 +85,15 @@ export interface BoardState {
    * design; false for designs saved before the lock existed.
    */
   lockSize: boolean
+  /**
+   * Story 12.8: the board's template id. Empty (the default) is the plain
+   * perfboard - the full rectangle of pads. A breadboard template id
+   * (see model/boardTemplates) makes the board run that template: its hole
+   * layout, its internal connections, and its fixed size. An unknown id
+   * resolves as the plain perfboard, so a renamed template degrades, never
+   * crashes.
+   */
+  template: string
 }
 
 /** Story 12.3: the drawn margin around the pad field, one value per side. */
@@ -129,6 +138,7 @@ export function createDefaultBoard(): BoardState {
     padsBottom: true,
     showHoles: true,
     lockSize: false,
+    template: '',
   }
 }
 

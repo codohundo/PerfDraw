@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import { useDesignNets } from '../composables/useDesignNets'
 import { useUiStore } from '../stores/ui'
 
@@ -18,22 +18,27 @@ import { useUiStore } from '../stores/ui'
 const { rows, setName } = useDesignNets()
 const ui = useUiStore()
 
-// Story 7.5: the "filter" checkbox hides nets with no soldered joints — and
-// a joint is where TWO copper ends meet. The net's soldered points are its
-// joint pads (a pad touched through a via tip is not soldered) and its pins;
-// a pin sits ON its pad, so the two views are maxed, not summed — an
-// isolated component pin is ONE soldered point (hidden), while two wires
-// crossing at one pin-carrying pad are two points on one pad (kept). Chains
-// dangling off a bare via drop out; anything with a real connection stays.
-// Display only: hidden nets stay in the design, still export and still
-// highlight.
-const filterUnsoldered = ref(false)
+// Story 7.5/12.8: the "filter" checkbox (persisted, default on — Story 12.8)
+// hides nets that have nothing soldered to them. Two cases: as before, nets
+// with no soldered joint — a joint is where TWO copper ends meet, a pad touched
+// through a via tip is not soldered, and a pin sits ON its pad so the two views
+// are maxed, not summed (an isolated pin is ONE point, hidden; two wires
+// crossing at one pin-carrying pad are two points on one pad, kept); and as of
+// Story 12.8, nets that are only untouched template copper — an empty
+// breadboard strip or bus with no wire or pin soldered in. The moment a wire or
+// a placed pin solders to a strip, it appears. Display only: hidden nets stay
+// in the design, still export and still highlight.
 const visibleRows = computed(() =>
-  filterUnsoldered.value
-    ? rows.value.filter(
-        (r) =>
-          Math.max(r.net.pins.length, r.net.pads.filter((p) => !p.via).length) >= 2,
-      )
+  ui.netFilter
+    ? rows.value.filter((r) => {
+        // Story 12.8: untouched template copper — no wire and no pin.
+        const untouchedTemplate =
+          r.net.wireIds.length === 0 && r.net.pins.length === 0
+        // Story 7.5: no soldered joint.
+        const noJoint =
+          Math.max(r.net.pins.length, r.net.pads.filter((p) => !p.via).length) < 2
+        return !untouchedTemplate && !noJoint
+      })
     : rows.value,
 )
 
@@ -60,10 +65,16 @@ const pinnedNetKey = computed(() => {
     <div class="net-head">
       <span class="net-title">Nets</span>
       <span class="net-count">{{ visibleRows.length }}</span>
-      <!-- Story 7.5: right-justified filter — label first, checkbox to its right. -->
+      <!-- Story 7.5/12.8: right-justified filter — label first, checkbox to
+           its right. Persisted via the ui store (Story 12.8). -->
       <label class="net-filter">
         filter
-        <input type="checkbox" v-model="filterUnsoldered" aria-label="Filter out nets with no soldered joints" />
+        <input
+          type="checkbox"
+          :checked="ui.netFilter"
+          aria-label="Filter out nets with no soldered joints or untouched template copper"
+          @change="ui.setNetFilter(($event.target as HTMLInputElement).checked)"
+        />
       </label>
     </div>
 

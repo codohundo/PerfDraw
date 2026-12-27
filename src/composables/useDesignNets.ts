@@ -10,6 +10,7 @@ import {
   type NetSegment,
 } from '../model/nets'
 import { isPinPart } from '../model/component'
+import { resolveBoard } from '../model/boardTemplates'
 import { useHistoryStore } from '../stores/history'
 import { useLibraryStore } from '../stores/library'
 import { useWorkspaceStore } from '../stores/workspace'
@@ -58,7 +59,14 @@ export function useDesignNets() {
 
   const nets = computed<Net[]>(() => {
     const design = workspace.activeDesign
-    return design ? computeNets(design.wires, physicalPins.value) : []
+    if (!design) return []
+    // Story 12.8: a breadboard's internal connections — the tie-point strips
+    // and bus groups that are always one node — feed the net computation, so
+    // a wire or a placed pin landing anywhere in a strip or a bus joins that
+    // net automatically. A perfboard resolves to no groups, so its nets are
+    // unchanged. One computation, shared by the list and the export.
+    const { groups } = resolveBoard(design.board)
+    return computeNets(design.wires, physicalPins.value, groups)
   })
 
   /**
