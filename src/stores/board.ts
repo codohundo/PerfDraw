@@ -190,7 +190,17 @@ export function boardAbove(boards: BoardState[]): BoardState {
   let top = boards[0]
   for (const b of boards) if (b.originY < top.originY) top = b
   nb.originX = top.originX
-  nb.originY = top.originY - nb.height - 1
+  // Story 12.6: boards never overlap, borders included, so the new board
+  // stacks one pad CLEAR of the highest body top among all boards — not one
+  // pad above the topmost pad field as before. Floored to stay on the whole
+  // pad grid; with the default 1.5 borders that is 39 pads above the topmost
+  // origin (36 + 1.5 + 1.5), leaving one pad between the two drawn bodies.
+  let highest = boards[0].originY - boards[0].border.top
+  for (const b of boards) {
+    const bodyTop = b.originY - b.border.top
+    if (bodyTop < highest) highest = bodyTop
+  }
+  nb.originY = Math.floor(highest - nb.border.bottom - nb.height)
   return nb
 }
 
@@ -223,11 +233,13 @@ export function sideHasPads(
 }
 
 /**
- * Story 12.6: the first OTHER board whose pad field intersects the given
- * pad-field rectangle, or null when the rectangle clears every board. The
- * pad field is the functional area: border margins may touch or reach over
- * a neighbour (boards stack one pad row apart with their borders meeting),
- * so only the pad fields count for the no-overlap rule.
+ * Story 12.6: the first OTHER board whose drawn body intersects the body of
+ * the given rectangle, or null when the rectangle clears every board. The
+ * no-overlap rule protects the whole drawn body — the pad field plus its
+ * border margin — not just the pad field, so boards (and prospective frames)
+ * compare as body rectangles: the given pad-field rect is grown by `self`'s
+ * border and each other board's pad field by its own. Borders that merely
+ * touch do not overlap; only intersecting bodies are refused.
  */
 export function rectOverlapsBoards(
   boards: BoardState[],
@@ -237,14 +249,18 @@ export function rectOverlapsBoards(
   width: number,
   height: number,
 ): BoardState | null {
+  // The prospective body: the pad-field rect grown by self's border.
+  const px = x - self.border.left
+  const py = y - self.border.top
+  const pw = width - 1 + self.border.left + self.border.right
+  const ph = height - 1 + self.border.top + self.border.bottom
   for (const b of boards) {
     if (b === self) continue
-    if (
-      x < b.originX + b.width &&
-      b.originX < x + width &&
-      y < b.originY + b.height &&
-      b.originY < y + height
-    ) {
+    const bx = b.originX - b.border.left
+    const by = b.originY - b.border.top
+    const bw = b.width - 1 + b.border.left + b.border.right
+    const bh = b.height - 1 + b.border.top + b.border.bottom
+    if (px < bx + bw && bx < px + pw && py < by + bh && by < py + ph) {
       return b
     }
   }
@@ -267,7 +283,9 @@ export function boardBorderAt(
   mirror: boolean,
 ): BoardState | null {
   // The pad field wins: a point over any board's pads belongs to that
-  // board, even where a neighbour's border reaches over it.
+  // board's pane jobs, never to a border drag. (Bodies no longer overlap -
+  // Story 12.6 - so a neighbour's border can never reach over these pads
+  // anyway; the guard keeps a point on its own board's field unambiguous.)
   for (const b of boards) {
     if (
       x >= b.originX &&

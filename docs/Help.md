@@ -89,7 +89,8 @@ pin into one, it appears.
 ### Multiple boards
 
 A design can hold more than one board — a main board plus a daughter board, for example.
-**File → Add board** adds one: it pops in **one pad row above** the topmost board, aligned to
+**File → Add board** adds one: it pops in **one pad clear of the topmost board's border**
+(boards never overlap, borders included), aligned to
 the same grid, and the view pulls back if the new board would otherwise be off-screen. Each
 board keeps its own size, settings and contents; the design keeps the shared things — tab
 title, net names and undo history. Adding a board is a single undo step.
@@ -115,9 +116,10 @@ below). The net list's filter applies across all blocks.
 **Boards drag by their border** — the margin around the pad field. In select mode, press on
 the margin and drag: the board carries its components and wires to the new position as a
 single undo step; Escape, or releasing over another board, puts it back. Boards never
-overlap: a drop that would land on another board's pads snaps back, and every resize that
-would reach a neighbour is refused — the grow buttons disable, the size inputs snap back,
-and a breadboard switch warns in its dialog. Placing a part near the edge still commits
+overlap — borders included: the no-overlap rule protects each board's whole drawn body,
+pad field plus border margin, so a drop that would bring one board's body into another's
+snaps back, and every resize that would reach a neighbour is refused — the grow buttons
+disable, the size inputs snap back, and a breadboard switch warns in its dialog. Placing a part near the edge still commits
 where you clicked; the board simply does not grow into a neighbour.
 
 **Wires can run between boards.** A wire whose end lands on another board's pads is a

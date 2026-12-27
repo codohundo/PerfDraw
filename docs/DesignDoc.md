@@ -1164,19 +1164,26 @@ between them (the Future Ideas note "Wire board to board") were originally out o
 here; the Decided notes below pull both into this feature.
 
 Decided (stacking and layout): boards stack vertically in one shared design space.
-Adding a board pops it in **one pad above** the board below it (the lower edge of the upper
-board just above the upper edge of the lower board, one pad of spacing). All boards share
+Adding a board pops it in **one pad clear of the board below's border** — the no-overlap
+rule protects the whole drawn body, borders included (revised from the original "one pad
+above the board below", which let the new board's border overlap the lower board's once
+borders joined the rule), so the new board's lower border sits one pad above the lower
+board's upper border; with the default 1.5-pad borders that is 39 pads above the lower
+board's origin. All boards share
 the same pad grid, and the workspace fits its zoom/viewBox to the **union** of all boards.
 Each board keeps its own origin, size, template and contents — placed components and wires
 move into the board object — while the design keeps the tab title and the snapshot-based
 undo history, so adding, removing, resizing and dragging a board are each one undo entry.
 
-Decided (no overlap, one rule): boards may never overlap. A board is dragged by its border
-and carries its components and wires to the new grid position; a drop that would intersect
-another board **cancels the move** (reverts to the original position). The same rule governs
-every other mutation: size changes and placement auto-grow are rejected or reverted when
-they would overlap a neighbour rather than allowed to overlap. Shrink-to-fit only shrinks,
-so it can never create an overlap.
+Decided (no overlap, one rule): boards may never overlap — **borders included**: the rule
+protects each board's whole drawn body, its pad field plus its border margin, not just the
+pad field (revised from the original pad-field-only rule; the user asked for the borders to
+be protected too). A board is dragged by its border and carries its components and wires to
+the new grid position; a drop whose body would intersect another board's body **cancels the
+move** (reverts to the original position). Borders that merely touch do not overlap. The
+same rule governs every other mutation: size changes and placement auto-grow are rejected or
+reverted when they would bring a body into a neighbour's body rather than allowed to overlap.
+Shrink-to-fit only shrinks, so it can never create an overlap.
 
 Decided (board names): the first board is named after the design itself and its name field
 stays hidden in the settings — the design name already shows on the tab. Once a second
@@ -1201,10 +1208,10 @@ document format now
 carries a `boards` array — each board holds its own settings, template, components and wires,
 plus a name — with a defensive parse: v1 files with a single board load as a one-board design,
 and the serializer keeps writing the legacy single-board mirror of the first board so old
-versions still read new files. **File > Add board** stacks a new board one pad row above the
-topmost one (aligned to its origin, named "<design> N" counting up from the highest suffix in
-use; one undo entry), and the workspace reframes to show every board when the new one would
-otherwise be off-view. Both panes render all boards: the view fits, clamps, zooms and pans to
+versions still read new files. **File > Add board** stacks a new board one pad clear of the
+topmost board's border (aligned to its origin, named "<design> N" counting up from the
+highest suffix in use; one undo entry), and the workspace reframes to show every board when
+the new one would otherwise be off-view. Both panes render all boards: the view fits, clamps, zooms and pans to
 the union of the boards' pad fields, and the bottom pane mirrors each board in place around
 its own centre (boards keep their place between the panes — see the note on Story 3.5). The
 board under the cursor is the working board: placement, wiring, joint pins, drag and delete
@@ -1213,11 +1220,12 @@ before), reference designators number per board, and wires/components are found 
 boards by id. Nets are computed per board and listed in per-board blocks titled with the
 board's name. Boards **drag by their border margin** (select mode): a press on the margin
 travels with the board, carrying its components and wires to the new pad-grid origin as one
-undo entry; Escape, or a drop that would land on another board's pad field, cancels the move
-and snaps the board back — boards never overlap. The same no-overlap rule guards every other
-mutation: the size inputs, perfboard presets, grow buttons and shrink-to-fit refuse a frame
-that would reach a neighbour (the grow buttons disable, the breadboard dialog warns and
-refuses), and placement auto-grow is refused with the part committing hanging off the edge,
+undo entry; Escape, or a drop whose body would land on another board's body, cancels the move
+and snaps the board back — boards never overlap, borders included. The no-overlap rule
+protects each board's whole drawn body (pad field plus border margin), so it guards every
+other mutation too: the size inputs, perfboard presets, grow buttons and shrink-to-fit refuse
+a frame that would reach a neighbour (the grow buttons disable, the breadboard dialog warns
+and refuses), and placement auto-grow is refused with the part committing hanging off the edge,
 exactly as on a locked board (the settings blocks, the delete-board button and the per-board
 list blocks landed with Story 12.7's UI work, noted there). Cross-board wiring is implemented
 per the Decided note: a wire whose endpoint lands in another board's pad field is a
@@ -1267,8 +1275,8 @@ stacks per Story 12.6's rules. The component list and the net list are likewise 
 per board, each titled with the board's name, alongside the single cross-board net list.
 
 Implemented (Add board, per-board settings, delete board, per-board lists): **File > Add board** is
-implemented — it stacks a new board per Story 12.6's rules (one pad row above the topmost,
-aligned origin, incrementing name, one undo entry) and both panes render every board (see
+implemented — it stacks a new board per Story 12.6's rules (one pad clear of the topmost
+board's border, aligned origin, incrementing name, one undo entry) and both panes render every board (see
 Story 12.6's in-progress note). The settings section is now **one block per board**, in board
 order: every setting from the size inputs down to shrink-to-fit edits that block's board only,
 the added boards' blocks open with a name field (the first board's stays hidden — the design
