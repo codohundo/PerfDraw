@@ -1,20 +1,21 @@
 import { defineStore } from 'pinia'
-import { createDefaultBoard, type BoardState } from './board'
+import { boardAbove, createDefaultBoard, nextBoardName, type BoardState } from './board'
 import { useHistoryStore } from './history'
-import type { Wire } from '../model/wire'
 import { parseLayoutFile, serializeDesigns, type LayoutFile } from '../model/layout'
 
 const STORAGE_KEY = 'perfdraw:workspace'
 
 /**
  * One open design (tab) in the MDI workspace — Story 1.1.
- * Each design owns its own board state so multiple designs stay independent.
+ * Each design owns its own boards so multiple designs stay independent.
+ * Story 12.6: a design holds one or more boards; each board owns its
+ * contents (components, wires), while the design keeps the shared things —
+ * the title, the net-name map and the undo history.
  */
 export interface Design {
   id: number
   title: string
-  board: BoardState
-  wires: Wire[]
+  boards: BoardState[]
   /** User-given net names keyed by netKey (Stories 7.2/7.3). */
   netNames: Record<string, string>
 }
@@ -44,13 +45,26 @@ export const useWorkspaceStore = defineStore('workspace', {
       const design: Design = {
         id,
         title: `Design ${id}`,
-        board: createDefaultBoard(),
-        wires: [],
+        boards: [createDefaultBoard()],
         netNames: {},
       }
       this.designs.push(design)
       this.activeId = id
       return design
+    },
+
+    /**
+     * Story 12.6: add a board to the active design. The new board stacks one
+     * pad above the topmost existing board, aligned to the same grid, and
+     * gets the design title plus an incrementing number. One undo entry.
+     */
+    addBoard(): void {
+      const design = this.activeDesign
+      if (!design) return
+      const b = boardAbove(design.boards)
+      b.name = nextBoardName(design.title, design.boards)
+      useHistoryStore().record(design)
+      design.boards.push(b)
     },
 
     /** Close a design tab, activating a neighbour (or nothing if empty). */
@@ -123,8 +137,7 @@ export const useWorkspaceStore = defineStore('workspace', {
         this.designs.push({
           id,
           title: d.title,
-          board: d.board,
-          wires: d.wires,
+          boards: d.boards,
           netNames: { ...d.netNames },
         })
         addedIds.push(id)
@@ -148,8 +161,7 @@ export const useWorkspaceStore = defineStore('workspace', {
       this.designs = file.designs.map((d, i) => ({
         id: i + 1,
         title: d.title,
-        board: d.board,
-        wires: d.wires,
+        boards: d.boards,
         netNames: { ...d.netNames },
       }))
       this.nextId = this.designs.length + 1

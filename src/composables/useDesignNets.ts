@@ -1,14 +1,16 @@
 import { computed } from 'vue'
-import { placedGeometry } from '../stores/board'
+import { placedGeometry, type BoardState } from '../stores/board'
 import {
   computeNets,
   netKey,
   netPointLabels,
   netSegments,
   type Net,
+  type NetListSection,
   type NetPin,
   type NetSegment,
 } from '../model/nets'
+import type { Wire } from '../model/wire'
 import { isPinPart } from '../model/component'
 import { resolveBoard } from '../model/boardTemplates'
 import { useHistoryStore } from '../stores/history'
@@ -36,6 +38,12 @@ export interface NetRow {
    * X). Via corners where the wire keeps going are not shown.
    */
   segments: NetSegment[]
+  /**
+   * Story 12.6: the index of the board the net belongs to — the net list
+   * groups its rows into per-board blocks with this. The cross-board list's
+   * rows carry -1: they belong to the design, not to one board.
+   */
+  boardIndex: number
 }
 
 export function useDesignNets() {
@@ -43,11 +51,9 @@ export function useDesignNets() {
   const workspace = useWorkspaceStore()
 
   /** Physical pins of every placed component (nets are physical, both sides). */
-  const physicalPins = computed<NetPin[]>(() => {
-    const design = workspace.activeDesign
-    if (!design) return []
+  function pinsOf(board: BoardState): NetPin[] {
     const out: NetPin[] = []
-    for (const placed of design.board.components) {
+    for (const placed of board.components) {
       const comp = library.components.find((c) => c.guid === placed.guid)
       if (!comp) continue
       for (const p of placedGeometry(comp, placed).pins) {
@@ -55,19 +61,101 @@ export function useDesignNets() {
       }
     }
     return out
-  })
+  }
 
-  const nets = computed<Net[]>(() => {
+  /**
+   * Story 12.6: each board computes its own nets — its own wires minus the
+   * cross-board wires, template copper (Story 12.8's breadboard strips and
+   * buses included) and its own pins. A cross-board wire — one whose
+   * endpoint lands in another board's pad field — is lifted out of its home
+   * board into the design's single cross-board list (computed below, with
+   * the pins of every board it touches, so a pin on the far pad labels the
+   * link like any other pin). The board's own copper stays whole on it. One
+   * computation, shared by the list and the export.
+   */
+  const boardNets = computed(() => {
     const design = workspace.activeDesign
     if (!design) return []
-    // Story 12.8: a breadboard's internal connections — the tie-point strips
-    // and bus groups that are always one node — feed the net computation, so
-    // a wire or a placed pin landing anywhere in a strip or a bus joins that
-    // net automatically. A perfboard resolves to no groups, so its nets are
-    // unchanged. One computation, shared by the list and the export.
-    const { groups } = resolveBoard(design.board)
-    return computeNets(design.wires, physicalPins.value, groups)
+    const boards = design.boards
+    return boards.map((b) => {
+      const { groups } = resolveBoard(b)
+      const crossWireIds = new Set<string>()
+      const touched: BoardState[] = []
+      for (const w of b.wires) {
+        const ends: Array<[number, number]> = [
+          [w.x1, w.y1],
+          [w.x2, w.y2],
+        ]
+        for (const other of boards) {
+          if (other === b) continue
+          let hit = false
+          for (const [x, y] of ends) {
+            if (
+              x >= other.originX &&
+              x < other.originX + other.width &&
+              y >= other.originY &&
+              y < other.originY + other.height
+            ) {
+              hit = true
+              break
+            }
+          }
+          if (hit) {
+            crossWireIds.add(w.id)
+            touched.push(other)
+          }
+        }
+      }
+      // The board's own nets compute from its own copper MINUS the
+      // cross-board wires: the cross wires are lifted out, and the board's
+      // copper — a ground plane, say — stays whole on the board with its
+      // pins. The far board's copper never rides along.
+      const localWires = b.wires.filter((w) => !crossWireIds.has(w.id))
+      return {
+        board: b,
+        wires: b.wires,
+        localNets: computeNets(localWires, pinsOf(b), groups),
+        crossWireIds,
+        touched,
+      }
+    })
   })
+
+  /**
+   * Story 12.6: the design's cross-board nets — ONE computation over every
+   * cross-board wire in the design (they can chain through a shared pad on
+   * an intermediate board), with the pins of every board they touch and NO
+   * template groups: template copper is a board's own and stays on it. A
+   * cross-board net holds just the off-board wire segments and the pins they
+   * join — a ground link shows as the single wire between the two ground
+   * pins, never as either board's whole ground plane. Nets of only
+   * untouched pins (no wire) are dropped: the list is the wires' list.
+   */
+  const crossNets = computed<Net[]>(() => {
+    const crossWires: Wire[] = []
+    const pins: NetPin[] = []
+    const seenBoards = new Set<BoardState>()
+    for (const bn of boardNets.value) {
+      if (bn.crossWireIds.size === 0) continue
+      for (const id of bn.crossWireIds) {
+        const w = bn.wires.find((x) => x.id === id)
+        if (w) crossWires.push(w)
+      }
+      for (const other of [bn.board, ...bn.touched]) {
+        if (seenBoards.has(other)) continue
+        seenBoards.add(other)
+        pins.push(...pinsOf(other))
+      }
+    }
+    if (crossWires.length === 0) return []
+    return computeNets(crossWires, pins).filter((n) => n.wireIds.length > 0)
+  })
+
+  /** Every net of the design: the boards' own nets plus the cross-board list. */
+  const nets = computed<Net[]>(() => [
+    ...boardNets.value.flatMap((bn) => bn.localNets),
+    ...crossNets.value,
+  ])
 
   /**
    * Automatic net name (Story 7.4): a net that contains component pins is
@@ -101,11 +189,46 @@ export function useDesignNets() {
     return `Net ${index + 1}`
   }
 
-  /** Nets with display names and point labels, in board order. */
-  const rows = computed<NetRow[]>(() => {
+  /** Row-builder context shared by the per-board and cross-board lists. */
+  interface RowCtx {
+    names: Record<string, string>
+    refOf: Map<string, string>
+    wirePinIds: Set<string>
+    pinLabel: (p: NetPin) => string | null
+  }
+
+  /**
+   * One net list's rows: display names (automatic "Net N" numbering restarts
+   * per list — Story 12.6), point labels and soldered-point segments.
+   * `wires` is the pool segments resolve their wire shapes from; wire ids
+   * are design-wide unique, so the cross-board list passes every board's
+   * wires and each net finds its own.
+   */
+  function rowsFor(netList: Net[], wires: Wire[], boardIndex: number, ctx: RowCtx): NetRow[] {
+    return netList.map((net, i) => {
+      // Pad -> pin label for segment ends; a pad with no pin gets null (a
+      // red X). Several pins on one pad: the first in net order wins.
+      const labelsByPad = new Map<string, string>()
+      for (const p of net.pins) {
+        const label = ctx.pinLabel(p)
+        const key = `${p.x},${p.y}`
+        if (label !== null && !labelsByPad.has(key)) labelsByPad.set(key, label)
+      }
+      return {
+        net,
+        key: netKey(net),
+        name: ctx.names[netKey(net)] || autoName(net, i, ctx.refOf, ctx.wirePinIds),
+        points: netPointLabels(net, ctx.pinLabel),
+        segments: netSegments(net, wires, (x, y) => labelsByPad.get(`${x},${y}`) ?? null),
+        boardIndex,
+      }
+    })
+  }
+
+  /** The row-builder context for the active design (empty when none). */
+  const rowCtx = computed<RowCtx>(() => {
     const design = workspace.activeDesign
-    const names = design?.netNames ?? {}
-    const components = design?.board.components ?? []
+    const components = design?.boards.flatMap((b) => b.components) ?? []
     const refOf = new Map(components.map((c) => [c.id, c.ref]))
     // Instance ids whose library part is a "Pin" part — pins the wiring tool
     // adds. Used to keep net names anchored to real components (Epic 8).
@@ -122,24 +245,56 @@ export function useDesignNets() {
       const ref = refOf.get(p.componentId)
       return ref ? `${ref}-${p.pinNumber}` : null
     }
-    const wires = design?.wires ?? []
-    return nets.value.map((net, i) => {
-      // Pad -> pin label for segment ends; a pad with no pin gets null (a
-      // red X). Several pins on one pad: the first in net order wins.
-      const labelsByPad = new Map<string, string>()
-      for (const p of net.pins) {
-        const label = pinLabel(p)
-        const key = `${p.x},${p.y}`
-        if (label !== null && !labelsByPad.has(key)) labelsByPad.set(key, label)
-      }
-      return {
-        net,
-        key: netKey(net),
-        name: names[netKey(net)] || autoName(net, i, refOf, wirePinIds),
-        points: netPointLabels(net, pinLabel),
-        segments: netSegments(net, wires, (x, y) => labelsByPad.get(`${x},${y}`) ?? null),
-      }
-    })
+    return { names: design?.netNames ?? {}, refOf, wirePinIds, pinLabel }
+  })
+
+  /** Story 12.6: each board's own net rows, in board order. */
+  const boardRows = computed<NetRow[][]>(() =>
+    boardNets.value.map((bn, bi) => rowsFor(bn.localNets, bn.wires, bi, rowCtx.value)),
+  )
+
+  /**
+   * Story 12.6: the cross-board nets as one list for the whole design —
+   * every board's cross-board nets, in board order, numbered once. Their
+   * rows carry boardIndex -1.
+   */
+  const crossRows = computed<NetRow[]>(() => {
+    const design = workspace.activeDesign
+    if (!design) return []
+    if (crossNets.value.length === 0) return []
+    return rowsFor(
+      crossNets.value,
+      design.boards.flatMap((b) => b.wires),
+      -1,
+      rowCtx.value,
+    )
+  })
+
+  /** The net list rows: the boards' blocks, then the cross-board block. */
+  const rows = computed<NetRow[]>(() => [
+    ...boardRows.value.flat(),
+    ...crossRows.value,
+  ])
+
+  /**
+   * Story 12.6: the net-list export as titled sections — one per board, in
+   * board order, then the cross-board section. Untouched template copper is
+   * skipped (Story 12.8: an empty strip or bus has nothing to list); the
+   * display filter stays display-only, exactly as in the flat export.
+   */
+  const exportSections = computed<NetListSection[]>(() => {
+    const design = workspace.activeDesign
+    if (!design) return []
+    const listed = (list: NetRow[]) =>
+      list
+        .filter((r) => r.net.wireIds.length > 0 || r.net.pins.length > 0)
+        .map((r) => ({ name: r.name, points: r.points }))
+    const sections: NetListSection[] = boardNets.value.map((bn, i) => ({
+      title: bn.board.name || design.title,
+      entries: listed(boardRows.value[i] ?? []),
+    }))
+    sections.push({ title: 'Cross-board', entries: listed(crossRows.value) })
+    return sections
   })
 
   /** Rename a net; an empty name drops back to the automatic one. */
@@ -156,5 +311,5 @@ export function useDesignNets() {
     else delete design.netNames[key]
   }
 
-  return { nets, rows, setName }
+  return { nets, rows, boardRows, crossRows, exportSections, setName }
 }

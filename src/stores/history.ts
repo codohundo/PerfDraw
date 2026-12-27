@@ -4,7 +4,7 @@ import type { Design } from './workspace'
 
 /**
  * Story 2.2: session-only undo/redo for design edits. Every edit records a
- * full JSON snapshot of the design's content (board, wires, net names) just
+ * full JSON snapshot of the design's content (boards, net names) just
  * BEFORE the mutation; undo swaps in the previous snapshot and pushes the
  * current state onto the redo stack, and a new edit clears the redo buffer.
  * History is per design (keyed by id) and never persisted — closing the tab
@@ -20,12 +20,11 @@ import type { Design } from './workspace'
 const MAX_ENTRIES = 200
 
 /** Everything an edit can change — id and title are never edited. */
-type DesignContent = Pick<Design, 'board' | 'wires' | 'netNames'>
+type DesignContent = Pick<Design, 'boards' | 'netNames'>
 
 function snapshotOf(design: Design): string {
   return JSON.stringify({
-    board: design.board,
-    wires: design.wires,
+    boards: design.boards,
     netNames: design.netNames,
   })
 }
@@ -83,8 +82,7 @@ export const useHistoryStore = defineStore('history', () => {
   /** Put a snapshot's content back into the live (reactive) design object. */
   function applySnapshot(design: Design, json: string): void {
     const s = JSON.parse(json) as DesignContent
-    design.board = s.board
-    design.wires = s.wires
+    design.boards = s.boards
     design.netNames = s.netNames
   }
 

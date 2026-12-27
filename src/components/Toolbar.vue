@@ -8,6 +8,7 @@ import { useUiStore } from '../stores/ui'
 import { useWorkspaceStore } from '../stores/workspace'
 import { WIRE_PALETTE, type ManhattanBend, type WireRouting, type WireSize } from '../model/wire'
 import { boardTemplates, isBreadboard, type BoardTemplate } from '../model/boardTemplates'
+import { rectOverlapsBoards, type BoardState } from '../stores/board'
 
 /**
  * Left toolbar (Epic 9, Story 9.1): three exclusive states — Select, Wire
@@ -47,7 +48,8 @@ const bends: Array<{ key: ManhattanBend; label: string }> = [
 const pinnedWire = computed(() => {
   const p = ui.pinned.find((s) => s.kind === 'wire')
   if (!p) return null
-  return workspace.activeDesign?.wires.find((w) => w.id === p.id) ?? null
+  // Story 12.6: the pinned wire may live on any board.
+  return workspace.activeDesign?.boards.flatMap((b) => b.wires).find((w) => w.id === p.id) ?? null
 })
 
 /** Routing/bend changes re-derive the bend, dropping an explicit bend point. */
@@ -84,14 +86,13 @@ function setSelColor(c: string): void {
 const MIN_BOARD = 1
 const MAX_BOARD = 250
 
-const board = computed(() => workspace.activeDesign?.board ?? null)
-
 /**
- * Story 12.8: a breadboard runs a fixed template, so its size is not editable
- * — the size inputs, resize arrows and trim buttons all stand down. Perfboards
- * resize as before. (More holes means more boards; that is Story 12.6/12.7.)
+ * Story 12.7: the settings section carries one block per board, in board
+ * order — each block edits that board only. The first board's name field
+ * stays hidden (the design name already shows on the tab); the other boards'
+ * blocks carry it, and every block except the last board's can be deleted.
  */
-const boardFixed = computed(() => (board.value ? isBreadboard(board.value) : false))
+const boards = computed<BoardState[]>(() => workspace.activeDesign?.boards ?? [])
 
 /**
  * Story 12.2: real-board presets. The pad counts are the accurate numbers,
@@ -124,9 +125,40 @@ const PRESET_OPTIONS: PresetOption[] = [
  * Story 12.8: the breadboard preset awaiting confirmation, and the confirm
  * dialog's "Clear board" choice (checked by default — a perfboard layout does
  * not map onto a breadboard's strips, so clearing is the safe default).
+ * Story 12.7: the pick is per board — the settings block that chose it is
+ * remembered alongside the template.
  */
-const pendingBreadboard = ref<BoardTemplate | null>(null)
+const pendingBreadboard = ref<{ template: BoardTemplate; board: BoardState } | null>(null)
 const clearBoard = ref(true)
+
+/**
+ * Story 12.6: whether the pending breadboard would land on a neighbouring
+ * board's pad field. The breadboard takes the template's size at the
+ * origin — (0, 0) for the first board, the kept origin for a stacked one —
+ * and boards never overlap, so the dialog warns and refuses the switch.
+ */
+const breadboardBlocked = computed(() => {
+  const pending = pendingBreadboard.value
+  const design = workspace.activeDesign
+  if (!pending || !design) return false
+  const { template, board: b } = pending
+  const oX = design.boards[0] === b ? 0 : b.originX
+  const oY = design.boards[0] === b ? 0 : b.originY
+  return rectOverlapsBoards(design.boards, b, oX, oY, template.width, template.height) !== null
+})
+
+/**
+ * Story 12.7: the board awaiting delete confirmation. Deleting removes the
+ * board with its components and wires (and any wire on another board ending
+ * on its pads); the dialog is the established confirm pattern.
+ */
+const pendingDelete = ref<BoardState | null>(null)
+
+function confirmDelete(): void {
+  const b = pendingDelete.value
+  pendingDelete.value = null
+  if (b) edits.deleteBoard(b)
+}
 
 /**
  * Apply the picked preset as one undo entry (like the size inputs). The
@@ -139,22 +171,24 @@ const clearBoard = ref(true)
  * entry still resizes immediately and clears any breadboard template, so the
  * board goes back to the plain pad rectangle.
  */
-function onPresetChange(event: Event): void {
+function onPresetChange(b: BoardState, event: Event): void {
   const input = event.target as HTMLSelectElement
   const option = PRESET_OPTIONS.find((p) => p.label === input.value)
   input.value = ''
   if (!option) return
   if (option.kind === 'breadboard') {
-    pendingBreadboard.value = option.template
+    pendingBreadboard.value = { template: option.template, board: b }
     clearBoard.value = true
     return
   }
-  const b = board.value
   const design = workspace.activeDesign
-  if (!b || !design) return
+  if (!design) return
   const width = Math.min(MAX_BOARD, option.width)
   const height = Math.min(MAX_BOARD, option.height)
   if (width === b.width && height === b.height && b.template === '') return
+  // Story 12.6: a preset that would land on a neighbouring board's pad
+  // field is refused — boards never overlap.
+  if (rectOverlapsBoards(design.boards, b, b.originX, b.originY, width, height)) return
   useHistoryStore().record(design)
   b.template = ''
   b.width = width
@@ -170,20 +204,31 @@ function onPresetChange(event: Event): void {
  * undo entry).
  */
 function applyBreadboard(): void {
-  const template = pendingBreadboard.value
+  const pending = pendingBreadboard.value
   pendingBreadboard.value = null
   const design = workspace.activeDesign
-  if (!template || !design) return
-  const b = design.board
+  if (!pending || !design) return
+  const { template, board: b } = pending
+  // Story 12.6: the switch is refused when the breadboard would land on a
+  // neighbouring board's pad field — the dialog warns before this point.
+  const oX = design.boards[0] === b ? 0 : b.originX
+  const oY = design.boards[0] === b ? 0 : b.originY
+  if (rectOverlapsBoards(design.boards, b, oX, oY, template.width, template.height)) return
   useHistoryStore().record(design)
   b.template = template.id
   b.width = template.width
   b.height = template.height
-  b.originX = 0
-  b.originY = 0
+  // Story 12.8: the breadboard takes the template's size at the origin.
+  // Story 12.7: a board stacked above the first one keeps its place — the
+  // (0, 0) reset would drop it onto its neighbour (the no-overlap rule
+  // arrives with board dragging, Story 12.6).
+  if (design.boards[0] === b) {
+    b.originX = 0
+    b.originY = 0
+  }
   if (clearBoard.value) {
     b.components = []
-    design.wires = []
+    b.wires = []
   }
   ui.setBoardView('single')
 }
@@ -192,12 +237,13 @@ function applyBreadboard(): void {
 const edits = useDesignEdits()
 
 /**
- * Which trims are currently possible — drives the buttons' disabled state, so
- * a side trim is only offered while its edge pad row/column is unused and
- * "Shrink to fit" only while the board is not already tight around the
- * design's bounding box.
+ * Which trims are currently possible for one board — drives the buttons'
+ * disabled state, so a side trim is only offered while its edge pad row/
+ * column is unused and "Shrink to fit" only while the board is not already
+ * tight around the design's bounding box. Story 12.7: per board — each
+ * settings block asks about its own board.
  */
-const trimState = computed(() => {
+function trimStateFor(b: BoardState) {
   const design = workspace.activeDesign
   if (!design) {
     return {
@@ -205,7 +251,6 @@ const trimState = computed(() => {
       left: false, right: false, top: false, bottom: false, fit: false,
     }
   }
-  const b = design.board
   // Story 12.8: a breadboard is fixed — no growing, trimming or shrink-to-fit
   // in any direction, so every resize button is disabled.
   if (isBreadboard(b)) {
@@ -214,20 +259,23 @@ const trimState = computed(() => {
       left: false, right: false, top: false, bottom: false, fit: false,
     }
   }
-  const box = edits.usedBounds(design)
+  const box = edits.usedBounds(b)
   return {
-    // Growing is always allowed short of the sanity bound (same cap the
-    // size inputs use); removing is refused on an edge in use.
-    addLeft: b.width < MAX_BOARD,
-    addRight: b.width < MAX_BOARD,
-    addTop: b.height < MAX_BOARD,
-    addBottom: b.height < MAX_BOARD,
+    // Growing is allowed short of the sanity bound (same cap the size
+    // inputs use) and while the extra row/column clears every neighbouring
+    // board's pad field (Story 12.6); removing is refused on an edge in use.
+    addLeft: b.width < MAX_BOARD && !edits.growBlocked(b, 'left'),
+    addRight: b.width < MAX_BOARD && !edits.growBlocked(b, 'right'),
+    addTop: b.height < MAX_BOARD && !edits.growBlocked(b, 'top'),
+    addBottom: b.height < MAX_BOARD && !edits.growBlocked(b, 'bottom'),
     left: b.width > 1 && (!box || box.minX > b.originX),
     right: b.width > 1 && (!box || box.maxX < b.originX + b.width - 1),
     top: b.height > 1 && (!box || box.minY > b.originY),
     bottom: b.height > 1 && (!box || box.maxY < b.originY + b.height - 1),
     fit:
       !!box &&
+      // Story 12.6: a flush frame that would reach a neighbour is refused.
+      !edits.fitBlocked(b) &&
       !(
         b.originX === box.minX &&
         b.originY === box.minY &&
@@ -235,7 +283,7 @@ const trimState = computed(() => {
         b.height === box.maxY - box.minY + 1
       ),
   }
-})
+}
 
 /** Which state button is lit — exactly one, at all times. */
 const litTool = computed<'select' | 'wire' | 'settings'>(() => {
@@ -244,16 +292,15 @@ const litTool = computed<'select' | 'wire' | 'settings'>(() => {
 })
 
 /** Pads to inches at the board's pitch (Story 12.4), for the size read-out. */
-function inches(pads: number): string {
-  const pitch = board.value?.pitch ?? 0.1
+function inchesFor(b: BoardState, pads: number): string {
+  const pitch = b.pitch ?? 0.1
   return `${+(pads * pitch).toFixed(2)}"`
 }
 
 /** Story 9.4: apply a typed board dimension; refuse nonsense by snapping back. */
-function onSizeChange(which: 'width' | 'height', event: Event): void {
-  const b = board.value
+function onSizeChange(b: BoardState, which: 'width' | 'height', event: Event): void {
   const design = workspace.activeDesign
-  if (!b || !design) return
+  if (!design) return
   const input = event.target as HTMLInputElement
   const n = Math.round(Number(input.value))
   if (!Number.isFinite(n) || n < MIN_BOARD) {
@@ -263,7 +310,19 @@ function onSizeChange(which: 'width' | 'height', event: Event): void {
   const next = Math.min(MAX_BOARD, n)
   // Story 2.2: a resize that changes nothing records nothing; a real one is
   // a single undo entry.
-  if (next !== b[which]) useHistoryStore().record(design)
+  if (next !== b[which]) {
+    // Story 12.6: a resize that would land on a neighbouring board's pad
+    // field is refused — the input snaps back; boards never overlap.
+    const rect =
+      which === 'width'
+        ? { x: b.originX, y: b.originY, w: next, h: b.height }
+        : { x: b.originX, y: b.originY, w: b.width, h: next }
+    if (rectOverlapsBoards(design.boards, b, rect.x, rect.y, rect.w, rect.h)) {
+      input.value = String(b[which])
+      return
+    }
+    useHistoryStore().record(design)
+  }
   b[which] = next
   input.value = String(b[which])
 }
@@ -272,22 +331,34 @@ function onHighlightChange(event: Event): void {
   ui.setShiftToHighlight((event.target as HTMLInputElement).checked)
 }
 
+/**
+ * Story 12.7: rename a board (the settings block's name field). Like the
+ * tab's design rename, this is a label edit — no history entry. An empty
+ * name snaps back: every block titles itself with it.
+ */
+function onNameChange(b: BoardState, event: Event): void {
+  const input = event.target as HTMLInputElement
+  const name = input.value.trim()
+  if (!name) {
+    input.value = b.name
+    return
+  }
+  b.name = name
+}
+
 /** Story 12.1: the size lock is per design — it rides the board into saves. */
-function onLockSizeChange(event: Event): void {
-  const b = board.value
-  if (b) b.lockSize = (event.target as HTMLInputElement).checked
+function onLockSizeChange(b: BoardState, event: Event): void {
+  b.lockSize = (event.target as HTMLInputElement).checked
 }
 
 /** Story 12.5: which sides of the board carry pads; per design, saved with it. */
-function onPadsChange(side: 'padsTop' | 'padsBottom', event: Event): void {
-  const b = board.value
-  if (b) b[side] = (event.target as HTMLInputElement).checked
+function onPadsChange(b: BoardState, side: 'padsTop' | 'padsBottom', event: Event): void {
+  b[side] = (event.target as HTMLInputElement).checked
 }
 
 /** Story 12.5 follow-up: master toggle for rendering the pad holes; per design. */
-function onShowHolesChange(event: Event): void {
-  const b = board.value
-  if (b) b.showHoles = (event.target as HTMLInputElement).checked
+function onShowHolesChange(b: BoardState, event: Event): void {
+  b.showHoles = (event.target as HTMLInputElement).checked
 }
 
 /**
@@ -298,9 +369,7 @@ function onShowHolesChange(event: Event): void {
 const MIN_PITCH = 0.01
 const MAX_PITCH = 1
 
-function onPitchChange(event: Event): void {
-  const b = board.value
-  if (!b) return
+function onPitchChange(b: BoardState, event: Event): void {
   const input = event.target as HTMLInputElement
   const n = Number(input.value)
   if (!Number.isFinite(n) || n < MIN_PITCH) {
@@ -319,9 +388,7 @@ function onPitchChange(event: Event): void {
 const MIN_BORDER = 0
 const MAX_BORDER = 10
 
-function onBorderChange(side: 'top' | 'right' | 'bottom' | 'left', event: Event): void {
-  const b = board.value
-  if (!b) return
+function onBorderChange(b: BoardState, side: 'top' | 'right' | 'bottom' | 'left', event: Event): void {
   const input = event.target as HTMLInputElement
   const n = Number(input.value)
   if (!Number.isFinite(n) || n < MIN_BORDER) {
@@ -510,7 +577,28 @@ function onLabelChange(key: 'refs' | 'partNames' | 'pinNumbers' | 'pinNames', ev
 
       <!-- Settings: board size (Story 9.4) + app preferences (Story 8.1). -->
       <template v-else-if="litTool === 'settings'">
-        <template v-if="board">
+        <!-- Story 12.7: one settings block per board, in board order — each
+             block edits that board only. The first board's name field stays
+             hidden (the design name already shows on the tab); the other
+             boards' blocks carry it, and only the last board loses the
+             delete button. A single-board design looks exactly as before. -->
+        <div
+          v-for="(b, i) in boards"
+          :key="i"
+          class="board-block"
+          :class="{ separated: boards.length > 1 }"
+        >
+          <div v-if="i > 0" class="group">
+            <span class="group-label">Board name</span>
+            <input
+              class="size-input"
+              type="text"
+              :value="b.name"
+              title="This board's name — it titles the board's settings, component and net blocks"
+              @change="onNameChange(b, $event)"
+            />
+          </div>
+
           <div class="group">
             <span class="group-label">Width</span>
             <input
@@ -518,10 +606,10 @@ function onLabelChange(key: 'refs' | 'partNames' | 'pinNumbers' | 'pinNames', ev
               type="number"
               :min="MIN_BOARD"
               :max="MAX_BOARD"
-              :value="board.width"
-              :disabled="boardFixed"
-              :title="boardFixed ? 'The breadboard template fixes the board size' : `${board.width} pads = ${inches(board.width)}`"
-              @change="onSizeChange('width', $event)"
+              :value="b.width"
+              :disabled="isBreadboard(b)"
+              :title="isBreadboard(b) ? 'The breadboard template fixes the board size' : `${b.width} pads = ${inchesFor(b, b.width)}`"
+              @change="onSizeChange(b, 'width', $event)"
             />
           </div>
           <div class="group">
@@ -531,13 +619,13 @@ function onLabelChange(key: 'refs' | 'partNames' | 'pinNumbers' | 'pinNames', ev
               type="number"
               :min="MIN_BOARD"
               :max="MAX_BOARD"
-              :value="board.height"
-              :disabled="boardFixed"
-              :title="boardFixed ? 'The breadboard template fixes the board size' : `${board.height} pads = ${inches(board.height)}`"
-              @change="onSizeChange('height', $event)"
+              :value="b.height"
+              :disabled="isBreadboard(b)"
+              :title="isBreadboard(b) ? 'The breadboard template fixes the board size' : `${b.height} pads = ${inchesFor(b, b.height)}`"
+              @change="onSizeChange(b, 'height', $event)"
             />
           </div>
-          <p class="hint">{{ inches(board.width) }} × {{ inches(board.height) }} · {{ board.pitch }}" pitch</p>
+          <p class="hint">{{ inchesFor(b, b.width) }} × {{ inchesFor(b, b.height) }} · {{ b.pitch }}" pitch</p>
 
           <!-- Story 12.4: the board's hole spacing input is HIDDEN for now
                (user decision) — the plumbing stays: pitch is saved with the
@@ -552,7 +640,7 @@ function onLabelChange(key: 'refs' | 'partNames' | 'pinNumbers' | 'pinNames', ev
             <select
               class="size-input preset-input"
               title="Start from a real board: a perfboard preset sets the size in pads, a breadboard switches the board to that template"
-              @change="onPresetChange"
+              @change="onPresetChange(b, $event)"
             >
               <option value="">Choose a board preset…</option>
               <option v-for="p in PRESET_OPTIONS" :key="p.label" :value="p.label">
@@ -576,9 +664,9 @@ function onLabelChange(key: 'refs' | 'partNames' | 'pinNumbers' | 'pinNames', ev
                 :min="MIN_BORDER"
                 :max="MAX_BORDER"
                 step="0.5"
-                :value="board.border.top"
+                :value="b.border.top"
                 title="Top border, in pad pitches"
-                @change="onBorderChange('top', $event)"
+                @change="onBorderChange(b, 'top', $event)"
               />
               <span></span>
               <input
@@ -587,9 +675,9 @@ function onLabelChange(key: 'refs' | 'partNames' | 'pinNumbers' | 'pinNames', ev
                 :min="MIN_BORDER"
                 :max="MAX_BORDER"
                 step="0.5"
-                :value="board.border.left"
+                :value="b.border.left"
                 title="Left border, in pad pitches"
-                @change="onBorderChange('left', $event)"
+                @change="onBorderChange(b, 'left', $event)"
               />
               <span></span>
               <input
@@ -598,9 +686,9 @@ function onLabelChange(key: 'refs' | 'partNames' | 'pinNumbers' | 'pinNames', ev
                 :min="MIN_BORDER"
                 :max="MAX_BORDER"
                 step="0.5"
-                :value="board.border.right"
+                :value="b.border.right"
                 title="Right border, in pad pitches"
-                @change="onBorderChange('right', $event)"
+                @change="onBorderChange(b, 'right', $event)"
               />
               <span></span>
               <input
@@ -609,9 +697,9 @@ function onLabelChange(key: 'refs' | 'partNames' | 'pinNumbers' | 'pinNames', ev
                 :min="MIN_BORDER"
                 :max="MAX_BORDER"
                 step="0.5"
-                :value="board.border.bottom"
+                :value="b.border.bottom"
                 title="Bottom border, in pad pitches"
-                @change="onBorderChange('bottom', $event)"
+                @change="onBorderChange(b, 'bottom', $event)"
               />
               <span></span>
             </div>
@@ -624,7 +712,7 @@ function onLabelChange(key: 'refs' | 'partNames' | 'pinNumbers' | 'pinNames', ev
             class="check"
             title="Render the black drill holes on both sides. Uncheck to hide them everywhere — the golden pads stay, filled in where they are on"
           >
-            <input type="checkbox" :checked="board.showHoles" @change="onShowHolesChange" />
+            <input type="checkbox" :checked="b.showHoles" @change="onShowHolesChange(b, $event)" />
             Render holes
           </label>
 
@@ -637,16 +725,16 @@ function onLabelChange(key: 'refs' | 'partNames' | 'pinNumbers' | 'pinNames', ev
             <label class="check">
               <input
                 type="checkbox"
-                :checked="board.padsTop"
-                @change="onPadsChange('padsTop', $event)"
+                :checked="b.padsTop"
+                @change="onPadsChange(b, 'padsTop', $event)"
               />
               Top side
             </label>
             <label class="check">
               <input
                 type="checkbox"
-                :checked="board.padsBottom"
-                @change="onPadsChange('padsBottom', $event)"
+                :checked="b.padsBottom"
+                @change="onPadsChange(b, 'padsBottom', $event)"
               />
               Bottom side
             </label>
@@ -659,7 +747,7 @@ function onLabelChange(key: 'refs' | 'partNames' | 'pinNumbers' | 'pinNames', ev
             class="check"
             title="Freeze the board at its current size: placing a component off an edge no longer grows the board — the component just hangs off the edge"
           >
-            <input type="checkbox" :checked="board.lockSize" @change="onLockSizeChange" />
+            <input type="checkbox" :checked="b.lockSize" @change="onLockSizeChange(b, $event)" />
             Lock size
           </label>
 
@@ -675,17 +763,17 @@ function onLabelChange(key: 'refs' | 'partNames' | 'pinNumbers' | 'pinNames', ev
               <div class="resize-pair">
                 <button
                   class="opt resize-btn"
-                  :disabled="!trimState.addTop"
+                  :disabled="!trimStateFor(b).addTop"
                   title="Add one pad row to the top"
-                  @click="edits.growSide('top')"
+                  @click="edits.growSide(b, 'top')"
                 >
                   ▴
                 </button>
                 <button
                   class="opt resize-btn"
-                  :disabled="!trimState.top"
+                  :disabled="!trimStateFor(b).top"
                   title="Remove one unused pad row from the top"
-                  @click="edits.trimSide('top')"
+                  @click="edits.trimSide(b, 'top')"
                 >
                   ▾
                 </button>
@@ -694,17 +782,17 @@ function onLabelChange(key: 'refs' | 'partNames' | 'pinNumbers' | 'pinNames', ev
               <div class="resize-pair">
                 <button
                   class="opt resize-btn"
-                  :disabled="!trimState.addLeft"
+                  :disabled="!trimStateFor(b).addLeft"
                   title="Add one pad column to the left"
-                  @click="edits.growSide('left')"
+                  @click="edits.growSide(b, 'left')"
                 >
                   ◂
                 </button>
                 <button
                   class="opt resize-btn"
-                  :disabled="!trimState.left"
+                  :disabled="!trimStateFor(b).left"
                   title="Remove one unused pad column from the left"
-                  @click="edits.trimSide('left')"
+                  @click="edits.trimSide(b, 'left')"
                 >
                   ▸
                 </button>
@@ -713,17 +801,17 @@ function onLabelChange(key: 'refs' | 'partNames' | 'pinNumbers' | 'pinNames', ev
               <div class="resize-pair">
                 <button
                   class="opt resize-btn"
-                  :disabled="!trimState.right"
+                  :disabled="!trimStateFor(b).right"
                   title="Remove one unused pad column from the right"
-                  @click="edits.trimSide('right')"
+                  @click="edits.trimSide(b, 'right')"
                 >
                   ◂
                 </button>
                 <button
                   class="opt resize-btn"
-                  :disabled="!trimState.addRight"
+                  :disabled="!trimStateFor(b).addRight"
                   title="Add one pad column to the right"
-                  @click="edits.growSide('right')"
+                  @click="edits.growSide(b, 'right')"
                 >
                   ▸
                 </button>
@@ -732,17 +820,17 @@ function onLabelChange(key: 'refs' | 'partNames' | 'pinNumbers' | 'pinNames', ev
               <div class="resize-pair">
                 <button
                   class="opt resize-btn"
-                  :disabled="!trimState.addBottom"
+                  :disabled="!trimStateFor(b).addBottom"
                   title="Add one pad row to the bottom"
-                  @click="edits.growSide('bottom')"
+                  @click="edits.growSide(b, 'bottom')"
                 >
                   ▾
                 </button>
                 <button
                   class="opt resize-btn"
-                  :disabled="!trimState.bottom"
+                  :disabled="!trimStateFor(b).bottom"
                   title="Remove one unused pad row from the bottom"
-                  @click="edits.trimSide('bottom')"
+                  @click="edits.trimSide(b, 'bottom')"
                 >
                   ▴
                 </button>
@@ -751,14 +839,25 @@ function onLabelChange(key: 'refs' | 'partNames' | 'pinNumbers' | 'pinNames', ev
             </div>
             <button
               class="opt trim-fit"
-              :disabled="!trimState.fit"
+              :disabled="!trimStateFor(b).fit"
               title="Shrink the board until the design sits flush with all four edges"
-              @click="edits.trimToFit()"
+              @click="edits.trimToFit(b)"
             >
               Shrink to fit
             </button>
           </div>
-        </template>
+
+          <!-- Story 12.7: delete this board — confirmed, and gone from the
+               last board's block (the design must keep one board). -->
+          <button
+            v-if="boards.length > 1"
+            class="opt delete-board"
+            title="Delete this board with its components and wires"
+            @click="pendingDelete = b"
+          >
+            Delete board
+          </button>
+        </div>
 
         <div class="group">
           <span class="group-label">Appearance</span>
@@ -818,7 +917,7 @@ function onLabelChange(key: 'refs' | 'partNames' | 'pinNumbers' | 'pinNames', ev
           aria-label="Switch to breadboard"
           @click.stop
         >
-          <div class="confirm-title">Switch to {{ pendingBreadboard.label }}?</div>
+          <div class="confirm-title">Switch to {{ pendingBreadboard.template.label }}?</div>
           <p class="confirm-text">
             The board becomes this breadboard: its tie-point strips, bus rails
             and centre channel replace the pad rectangle.
@@ -827,11 +926,53 @@ function onLabelChange(key: 'refs' | 'partNames' | 'pinNumbers' | 'pinNames', ev
             <input type="checkbox" v-model="clearBoard" />
             Clear board — remove all parts and wires
           </label>
+          <!-- Story 12.6: the breadboard would land on a neighbouring
+               board's pad field — boards never overlap, so the switch is
+               refused until the boards make room. -->
+          <p v-if="breadboardBlocked" class="confirm-warn">
+            This breadboard would overlap a neighbouring board. Move or
+            resize the boards to make room first.
+          </p>
           <div class="confirm-buttons">
             <button class="confirm-cancel" @click="pendingBreadboard = null">
               Cancel
             </button>
-            <button class="confirm-apply" @click="applyBreadboard">Switch</button>
+            <button
+              class="confirm-apply"
+              :disabled="breadboardBlocked"
+              @click="applyBreadboard"
+            >
+              Switch
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Story 12.7: deleting a board removes it with everything on it, so
+           it is confirmed through the same dialog pattern. The counts say
+           what the board is taking with it. -->
+      <div v-if="pendingDelete" class="overlay" @click="pendingDelete = null">
+        <div
+          class="confirm-dialog"
+          role="dialog"
+          :aria-label="`Delete ${pendingDelete.name}`"
+          @click.stop
+        >
+          <div class="confirm-title">
+            Delete {{ pendingDelete.name || workspace.activeDesign?.title }}?
+          </div>
+          <p class="confirm-text">
+            The board and everything on it go — {{ pendingDelete.components.length }}
+            component{{ pendingDelete.components.length === 1 ? '' : 's' }} and
+            {{ pendingDelete.wires.length }} wire{{ pendingDelete.wires.length === 1 ? '' : 's' }},
+            plus any wire on another board ending on its pads. This is a single
+            undo step.
+          </p>
+          <div class="confirm-buttons">
+            <button class="confirm-cancel" @click="pendingDelete = null">
+              Cancel
+            </button>
+            <button class="confirm-apply" @click="confirmDelete">Delete board</button>
           </div>
         </div>
       </div>
@@ -958,6 +1099,31 @@ function onLabelChange(key: 'refs' | 'partNames' | 'pinNumbers' | 'pinNames', ev
 .trim-fit {
   width: 100%;
   margin-top: 4px;
+}
+
+/* Story 12.7: one settings block per board. With a single board the block
+   is invisible chrome — no separator, no name field, no delete button — so
+   the settings look exactly as they did before multi-board. With several,
+   each block after the first gets a hairline above it. */
+.board-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.board-block.separated {
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  padding-top: 10px;
+}
+
+/* Story 12.7: the destructive action — tinted, but the same button chrome. */
+.delete-board {
+  width: 100%;
+  color: rgba(255, 150, 150, 0.9);
+}
+
+.delete-board:hover {
+  background: rgba(255, 110, 110, 0.15);
 }
 
 .opt:disabled {
@@ -1125,5 +1291,19 @@ function onLabelChange(key: 'refs' | 'partNames' | 'pinNumbers' | 'pinNames', ev
   background: #4a6cf0;
   border-color: #4a6cf0;
   color: #fff;
+}
+
+/* Story 12.6: the overlap warning in the breadboard dialog, and the
+   refused Switch button. */
+.confirm-warn {
+  margin: 0 0 10px;
+  color: #e5484d;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.confirm-apply:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 </style>

@@ -14,6 +14,12 @@ import { normalizeWire, type Wire } from './wire'
  * `components` holds placed component instances (Epic 5) and `wires` holds
  * wires (Epic 6). Keeping both keys in the format from the start means
  * files saved today stay readable by later versions.
+ *
+ * Story 12.6: designs gained a `boards` array — each board carries its own
+ * fields plus its name and wires. Files without `boards` (everything saved
+ * before multi-board) load as today's single board by wrapping the old
+ * design-level `board` + `wires`; new files also mirror boards[0] under the
+ * old keys so older versions of PerfDraw can still open them.
  */
 
 export const LAYOUT_FORMAT = 'perfdraw-layout'
@@ -21,8 +27,16 @@ export const LAYOUT_VERSION = 1
 
 export interface SerializedDesign {
   title: string
-  board: BoardState
-  wires: Wire[]
+  /** Story 12.6: one entry per board, each with its fields, name and wires. */
+  boards: BoardState[]
+  /**
+   * Legacy single-board mirror of boards[0], written by serializeDesigns so
+   * older versions of PerfDraw (which know only board + wires) can open new
+   * files as a single-board design. The parser ignores both when `boards`
+   * is present.
+   */
+  board?: BoardState
+  wires?: Wire[]
   /** User-given net names, keyed by netKey (Stories 7.2/7.3). */
   netNames: Record<string, string>
 }
@@ -33,11 +47,38 @@ export interface LayoutFile {
   designs: SerializedDesign[]
 }
 
+/** One board's saved fields (Story 12.6: boards also carry name + wires). */
+function serializeBoard(b: BoardState) {
+  return {
+    height: b.height,
+    width: b.width,
+    originX: b.originX,
+    originY: b.originY,
+    components: b.components.map((c) => ({ ...c })),
+    // Story 12.3: the border is part of the board's saved state.
+    border: { ...b.border },
+    // Story 12.4: the board's hole spacing is part of its saved state.
+    pitch: b.pitch,
+    // Story 12.5: which sides carry pads.
+    padsTop: b.padsTop,
+    padsBottom: b.padsBottom,
+    // Story 12.5 follow-up: whether the pad holes render at all.
+    showHoles: b.showHoles,
+    // Story 12.1: the size lock is part of the board's saved state.
+    lockSize: b.lockSize === true,
+    // Story 12.8: the board's template id ('' = the plain perfboard).
+    template: b.template,
+    // Story 12.6: the board's display name ('' = show the design title).
+    name: b.name,
+    // Story 12.6: the board's wires moved from the design into the board.
+    wires: b.wires.map((w) => ({ ...w })),
+  }
+}
+
 export function serializeDesigns(
   designs: Array<{
     title: string
-    board: BoardState
-    wires: Wire[]
+    boards: BoardState[]
     netNames?: Record<string, string>
   }>,
 ): LayoutFile {
@@ -46,27 +87,10 @@ export function serializeDesigns(
     version: LAYOUT_VERSION,
     designs: designs.map((d) => ({
       title: d.title,
-      board: {
-        height: d.board.height,
-        width: d.board.width,
-        originX: d.board.originX,
-        originY: d.board.originY,
-        components: d.board.components.map((c) => ({ ...c })),
-        // Story 12.3: the border is part of the board's saved state.
-        border: { ...d.board.border },
-        // Story 12.4: the board's hole spacing is part of its saved state.
-        pitch: d.board.pitch,
-        // Story 12.5: which sides carry pads.
-        padsTop: d.board.padsTop,
-        padsBottom: d.board.padsBottom,
-        // Story 12.5 follow-up: whether the pad holes render at all.
-        showHoles: d.board.showHoles,
-        // Story 12.1: the size lock is part of the board's saved state.
-        lockSize: d.board.lockSize === true,
-        // Story 12.8: the board's template id ('' = the plain perfboard).
-        template: d.board.template,
-      },
-      wires: d.wires.map((w) => ({ ...w })),
+      boards: d.boards.map(serializeBoard),
+      // The legacy mirror of boards[0] (see SerializedDesign).
+      board: serializeBoard(d.boards[0]),
+      wires: (d.boards[0]?.wires ?? []).map((w) => ({ ...w })),
       netNames: { ...(d.netNames ?? {}) },
     })),
   }
@@ -148,6 +172,11 @@ function normalizeBoard(raw: unknown): BoardState {
       const padsTop = b.padsTop !== false
       const padsBottom = b.padsBottom !== false
       const showHoles = b.showHoles !== false
+      // Story 12.6: the board's display name ('' = show the design title)
+      // and the board's wires. Files saved before multi-board have neither;
+      // the single-board wrapper below supplies the wires.
+      const name = typeof b.name === 'string' ? b.name : ''
+      const wires = normalizeWires(b.wires)
       return {
         height: b.height,
         width: b.width,
@@ -161,6 +190,8 @@ function normalizeBoard(raw: unknown): BoardState {
         showHoles,
         lockSize,
         template,
+        name,
+        wires,
       }
     }
   }
@@ -179,11 +210,23 @@ export function parseLayoutFile(text: string): LayoutFile {
   return {
     format: LAYOUT_FORMAT,
     version: typeof data.version === 'number' ? data.version : 1,
-    designs: data.designs.map((d) => ({
-      title: typeof d?.title === 'string' && d.title ? d.title : 'Design',
-      board: normalizeBoard(d?.board),
-      wires: normalizeWires(d?.wires),
-      netNames: normalizeNetNames(d?.netNames),
-    })),
+    designs: data.designs.map((d) => {
+      // Story 12.6: files with a boards array load as-is; older files (and
+      // localStorage saved before multi-board) carry board + wires at the
+      // design level, which wrap into a single-board design.
+      let boards: BoardState[]
+      if (Array.isArray(d?.boards) && d.boards.length > 0) {
+        boards = d.boards.map(normalizeBoard)
+      } else {
+        const b = normalizeBoard(d?.board)
+        b.wires = normalizeWires(d?.wires)
+        boards = [b]
+      }
+      return {
+        title: typeof d?.title === 'string' && d.title ? d.title : 'Design',
+        boards,
+        netNames: normalizeNetNames(d?.netNames),
+      }
+    }),
   }
 }

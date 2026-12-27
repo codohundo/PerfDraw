@@ -1,10 +1,10 @@
 import { computed } from 'vue'
 import { isPinPart } from '../model/component'
-import { placedGeometry } from '../stores/board'
+import { placedGeometry, rectOverlapsBoards, type BoardState } from '../stores/board'
 import { useLibraryStore } from '../stores/library'
 import { useHistoryStore } from '../stores/history'
 import { useUiStore } from '../stores/ui'
-import { useWorkspaceStore, type Design } from '../stores/workspace'
+import { useWorkspaceStore } from '../stores/workspace'
 import type { Wire } from '../model/wire'
 import { useDesignNets } from './useDesignNets'
 
@@ -38,7 +38,8 @@ export function useDesignEdits() {
     if (!design) return new Set<string>()
     const libById = new Map(library.components.map((c) => [c.guid, c]))
     return new Set(
-      design.board.components
+      design.boards
+        .flatMap((b) => b.components)
         .filter((c) => {
           const comp = libById.get(c.guid)
           return comp ? isPinPart(comp) : false
@@ -57,24 +58,33 @@ export function useDesignEdits() {
     return pads
   }
 
-  /** Remove the given wires, then clean up the wiring pins they named. */
+  /**
+   * Remove the given wires, then clean up the wiring pins they named.
+   * Story 12.6: wires and pins live on boards — a delete sweeps every
+   * board's wire list, and a wiring pin goes with the last wire on its pad
+   * wherever that wire lived.
+   */
   function deleteWires(wireIds: Set<string>): void {
     const design = workspace.activeDesign
     if (!design) return
-    if (!design.wires.some((w) => wireIds.has(w.id))) return
-    design.wires = design.wires.filter((w) => !wireIds.has(w.id))
+    if (!design.boards.some((b) => b.wires.some((w) => wireIds.has(w.id)))) return
+    for (const b of design.boards) {
+      b.wires = b.wires.filter((w) => !wireIds.has(w.id))
+    }
     const pins = wirePinIds.value
     if (pins.size === 0) return
-    const kept = endpointPads(design.wires)
+    const kept = endpointPads(design.boards.flatMap((b) => b.wires))
     const libById = new Map(library.components.map((c) => [c.guid, c]))
-    design.board.components = design.board.components.filter((placed) => {
-      if (!pins.has(placed.id)) return true
-      const comp = libById.get(placed.guid)
-      if (!comp || !isPinPart(comp)) return true
-      // The pin's pad still carries a wire end? Keep it; otherwise it was
-      // named for a deleted wire and goes with it.
-      return kept.has(`${placed.x},${placed.y}`)
-    })
+    for (const b of design.boards) {
+      b.components = b.components.filter((placed) => {
+        if (!pins.has(placed.id)) return true
+        const comp = libById.get(placed.guid)
+        if (!comp || !isPinPart(comp)) return true
+        // The pin's pad still carries a wire end? Keep it; otherwise it was
+        // named for a deleted wire and goes with it.
+        return kept.has(`${placed.x},${placed.y}`)
+      })
+    }
   }
 
   /**
@@ -89,9 +99,10 @@ export function useDesignEdits() {
     if (!design || ui.pinned.length === 0) return false
     // Only entries that still exist count; a stale pin deletes nothing.
     const live = ui.pinned.filter((sel) => {
-      if (sel.kind === 'wire') return design.wires.some((w) => w.id === sel.id)
+      if (sel.kind === 'wire')
+        return design.boards.some((b) => b.wires.some((w) => w.id === sel.id))
       if (sel.kind === 'net') return rows.value.some((r) => r.key === sel.id)
-      return design.board.components.some((c) => c.id === sel.id)
+      return design.boards.some((b) => b.components.some((c) => c.id === sel.id))
     })
     if (live.length === 0) return false
     // One snapshot for the whole batch: a single Ctrl+Z brings it all back.
@@ -116,22 +127,28 @@ export function useDesignEdits() {
       // that soldering simply ends when the pin leaves. Nets are never deleted
       // outright here — remaining wires keep their net, and a net that loses
       // every wire vanishes on its own, custom name included.
-      const index = design.board.components.findIndex((c) => c.id === sel.id)
-      if (index === -1) continue
-      const placed = design.board.components[index]
+      // Story 12.6: the component lives on one board; the wires soldered to
+      // its pins may live on any board (cross-board wiring), so the sweep
+      // checks every board's wire list.
+      const home = design.boards.find((b) => b.components.some((c) => c.id === sel.id))
+      if (!home) continue
+      const index = home.components.findIndex((c) => c.id === sel.id)
+      const placed = home.components[index]
       const doomed = new Set<string>()
       const libComp = library.components.find((c) => c.guid === placed.guid)
       if (libComp) {
         const pinPads = new Set(
           placedGeometry(libComp, placed).pins.map((p) => `${p.x},${p.y}`),
         )
-        for (const w of design.wires) {
-          const startSoldered = !w.via1 && pinPads.has(`${w.x1},${w.y1}`)
-          const endSoldered = !w.via2 && pinPads.has(`${w.x2},${w.y2}`)
-          if (startSoldered || endSoldered) doomed.add(w.id)
+        for (const b of design.boards) {
+          for (const w of b.wires) {
+            const startSoldered = !w.via1 && pinPads.has(`${w.x1},${w.y1}`)
+            const endSoldered = !w.via2 && pinPads.has(`${w.x2},${w.y2}`)
+            if (startSoldered || endSoldered) doomed.add(w.id)
+          }
         }
       }
-      design.board.components.splice(index, 1)
+      home.components.splice(index, 1)
       deleteWires(doomed)
     }
     // Custom names of nets that lost every wire go with them.
@@ -146,30 +163,32 @@ export function useDesignEdits() {
   // --- Board trimming (Story 9.6) ---
 
   /**
-   * Every pad point the design uses: all placed pins (component pins and the
-   * connection pins the wiring tool adds, via placedGeometry) and every wire
-   * endpoint. Manhattan corners between endpoints lie on the endpoint box,
-   * so the endpoints alone are the design's bounding box.
+   * Every pad point a board uses: all its placed pins (component pins and
+   * the connection pins the wiring tool adds, via placedGeometry) and every
+   * endpoint of its wires. Manhattan corners between endpoints lie on the
+   * endpoint box, so the endpoints alone are the board's bounding box.
+   * Story 12.7: trimming is per board — a board's used box is its own
+   * contents', never a neighbour's.
    */
-  function usedPoints(design: Design): { x: number; y: number }[] {
+  function usedPoints(board: BoardState): { x: number; y: number }[] {
     const pts: { x: number; y: number }[] = []
     const libById = new Map(library.components.map((c) => [c.guid, c]))
-    for (const placed of design.board.components) {
+    for (const placed of board.components) {
       const libComp = libById.get(placed.guid)
       if (!libComp) continue
       for (const p of placedGeometry(libComp, placed).pins) {
         pts.push({ x: p.x, y: p.y })
       }
     }
-    for (const w of design.wires) {
+    for (const w of board.wires) {
       pts.push({ x: w.x1, y: w.y1 }, { x: w.x2, y: w.y2 })
     }
     return pts
   }
 
-  /** The design's bounding box of used pads, or null when nothing is placed. */
-  function usedBounds(design: Design): { minX: number; minY: number; maxX: number; maxY: number } | null {
-    const pts = usedPoints(design)
+  /** The board's bounding box of used pads, or null when nothing is placed. */
+  function usedBounds(board: BoardState): { minX: number; minY: number; maxX: number; maxY: number } | null {
+    const pts = usedPoints(board)
     if (pts.length === 0) return null
     let minX = pts[0].x
     let minY = pts[0].y
@@ -185,24 +204,28 @@ export function useDesignEdits() {
   }
 
   /**
-   * "Shrink to fit": shrink the board until the design's bounding box sits
-   * flush with the board edges — leftmost in the first column, topmost in
-   * the first row, rightmost in the last column, bottommost in the last row.
+   * "Shrink to fit": shrink the board until its used bounding box sits flush
+   * with the board edges — leftmost in the first column, topmost in the
+   * first row, rightmost in the last column, bottommost in the last row.
    * Everything placed keeps its absolute pad coordinates; only the board's
    * frame moves, so the design keeps its shape. Returns whether anything
    * changed (already tight, or nothing placed → nothing to do).
+   *
+   * Story 12.6: the flush frame is also refused when it would land on a
+   * neighbouring board's pad field — parts hanging off an edge can pull the
+   * frame outward, and boards never overlap.
    */
-  function trimToFit(): boolean {
+  function trimToFit(b: BoardState): boolean {
     const design = workspace.activeDesign
     if (!design) return false
-    const box = usedBounds(design)
+    const box = usedBounds(b)
     if (!box) return false
-    const b = design.board
     const w = box.maxX - box.minX + 1
     const h = box.maxY - box.minY + 1
     if (b.originX === box.minX && b.originY === box.minY && b.width === w && b.height === h) {
       return false
     }
+    if (rectOverlapsBoards(design.boards, b, box.minX, box.minY, w, h)) return false
     history.record(design)
     b.originX = box.minX
     b.originY = box.minY
@@ -216,13 +239,12 @@ export function useDesignEdits() {
    * side, leaving the other three edges where they are. Refuses (returns
    * false) when the edge is in use or the board is one pad on that axis.
    */
-  function trimSide(side: TrimSide): boolean {
+  function trimSide(b: BoardState, side: TrimSide): boolean {
     const design = workspace.activeDesign
     if (!design) return false
-    const b = design.board
     if ((side === 'left' || side === 'right') && b.width <= 1) return false
     if ((side === 'top' || side === 'bottom') && b.height <= 1) return false
-    const box = usedBounds(design)
+    const box = usedBounds(b)
     if (box) {
       const inUse =
         side === 'left'
@@ -249,16 +271,53 @@ export function useDesignEdits() {
     return true
   }
 
+  /** The pad-field rectangle a board would have after growing one row/column. */
+  function grownRect(b: BoardState, side: TrimSide) {
+    if (side === 'left') return { x: b.originX - 1, y: b.originY, w: b.width + 1, h: b.height }
+    if (side === 'right') return { x: b.originX, y: b.originY, w: b.width + 1, h: b.height }
+    if (side === 'top') return { x: b.originX, y: b.originY - 1, w: b.width, h: b.height + 1 }
+    return { x: b.originX, y: b.originY, w: b.width, h: b.height + 1 }
+  }
+
+  /**
+   * Story 12.6: whether growing one row/column would land on a neighbouring
+   * board's pad field — the toolbar disables the button with this, and
+   * growSide refuses with it. Boards never overlap.
+   */
+  function growBlocked(b: BoardState, side: TrimSide): boolean {
+    const design = workspace.activeDesign
+    if (!design) return false
+    const r = grownRect(b, side)
+    return rectOverlapsBoards(design.boards, b, r.x, r.y, r.w, r.h) !== null
+  }
+
+  /** Story 12.6: whether "Shrink to fit" would overlap a neighbour (trimStateFor). */
+  function fitBlocked(b: BoardState): boolean {
+    const design = workspace.activeDesign
+    if (!design) return false
+    const box = usedBounds(b)
+    if (!box) return false
+    const w = box.maxX - box.minX + 1
+    const h = box.maxY - box.minY + 1
+    if (b.originX === box.minX && b.originY === box.minY && b.width === w && b.height === h) {
+      return false
+    }
+    return rectOverlapsBoards(design.boards, b, box.minX, box.minY, w, h) !== null
+  }
+
   /**
    * Resize counterpart of trimSide: add exactly one pad row/column to that
    * side (the board's frame grows outward; every placed item keeps its
    * absolute pad coordinates). The upper size bound is the toolbar's concern
    * (it disables the button); this always succeeds when a design is open.
+   *
+   * Story 12.6: growing is refused when the extra row/column would land on a
+   * neighbouring board's pad field — boards never overlap.
    */
-  function growSide(side: TrimSide): boolean {
+  function growSide(b: BoardState, side: TrimSide): boolean {
     const design = workspace.activeDesign
     if (!design) return false
-    const b = design.board
+    if (growBlocked(b, side)) return false
     history.record(design)
     if (side === 'left') {
       b.originX -= 1
@@ -274,5 +333,41 @@ export function useDesignEdits() {
     return true
   }
 
-  return { deletePinned, trimToFit, trimSide, growSide, usedBounds }
+  /**
+   * Story 12.7: delete a board with everything on it. The board's components
+   * and wires go with the board object, and so does any wire on another
+   * board with an end landing on this board's pads — "all components and
+   * wires connected to that board". The last board cannot be deleted (the
+   * design would hold nothing); the caller confirms first. One undo entry,
+   * like every other delete.
+   */
+  function deleteBoard(board: BoardState): boolean {
+    const design = workspace.activeDesign
+    if (!design || design.boards.length <= 1) return false
+    history.record(design)
+    // Cross-board wires first: an end inside the doomed board's pad field
+    // (the same rect boardAt hit-tests) means the wire is connected to it.
+    const touches = (x: number, y: number): boolean =>
+      x >= board.originX &&
+      x < board.originX + board.width &&
+      y >= board.originY &&
+      y < board.originY + board.height
+    for (const other of design.boards) {
+      if (other === board) continue
+      other.wires = other.wires.filter(
+        (w) => !touches(w.x1, w.y1) && !touches(w.x2, w.y2),
+      )
+    }
+    design.boards.splice(design.boards.indexOf(board), 1)
+    // Custom names of nets that lost every wire go with them (same rule as
+    // the component delete above).
+    const surviving = new Set(rows.value.map((r) => r.key))
+    for (const key of Object.keys(design.netNames)) {
+      if (!surviving.has(key)) delete design.netNames[key]
+    }
+    ui.setPinned(null)
+    return true
+  }
+
+  return { deletePinned, deleteBoard, trimToFit, trimSide, growSide, growBlocked, fitBlocked, usedBounds }
 }

@@ -449,3 +449,71 @@ export function netSegments(
   }
   return segments
 }
+
+/**
+ * Story 12.6: the highlight closure of one net — the net's own key plus
+ * every net electrically connected to it through a shared pad, transitively
+ * (board net to cross-board net to another board's net, and onward).
+ *
+ * Two nets are adjacent when they share a SOLDERED pad: a via tip passes
+ * over a pad without soldering (Story 6.6), so via-only sharing never
+ * connects. Template copper is not solder either, so templatePads stay out
+ * of the adjacency. The closure runs a BFS over that pad-sharing adjacency
+ * across all the design's nets, computed at highlight time.
+ */
+export function netClosureKeys(nets: Net[], key: string): Set<string> {
+  const start = nets.findIndex((net) => netKey(net) === key)
+  const out = new Set<string>()
+  if (start < 0) return out
+  // pad -> the nets soldered onto it
+  const byPad = new Map<string, number[]>()
+  nets.forEach((net, i) => {
+    for (const p of net.pads) {
+      if (p.via) continue
+      const k = padKey(p.x, p.y)
+      const list = byPad.get(k)
+      if (list) list.push(i)
+      else byPad.set(k, [i])
+    }
+  })
+  const queue = [start]
+  const seen = new Set<number>([start])
+  while (queue.length > 0) {
+    const i = queue.pop() as number
+    out.add(netKey(nets[i]))
+    for (const p of nets[i].pads) {
+      if (p.via) continue
+      for (const j of byPad.get(padKey(p.x, p.y)) ?? []) {
+        if (!seen.has(j)) {
+          seen.add(j)
+          queue.push(j)
+        }
+      }
+    }
+  }
+  return out
+}
+
+/** One export section of the net-list export (Story 12.6). */
+export interface NetListSection {
+  /** Section title — a board's name, or "Cross-board" for the cross list. */
+  title: string
+  entries: Array<{ name: string; points: string[] }>
+}
+
+/**
+ * Story 12.6: the net-list export as titled sections — one per board, in
+ * board order, plus the cross-board section. The title leads the section and
+ * a blank line separates sections; the entries within each section format
+ * exactly as the flat list always did, so a single-board export reads as
+ * before apart from its title line.
+ */
+export function netListSectionsText(sections: NetListSection[]): string {
+  const blocks: string[] = []
+  for (const s of sections) {
+    if (s.entries.length === 0) continue
+    const body = netListText(s.entries)
+    blocks.push(body ? `${s.title}\n${body}` : s.title)
+  }
+  return blocks.join('\n\n')
+}

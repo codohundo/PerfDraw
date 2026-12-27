@@ -206,6 +206,15 @@ the board. Both board views pan together such that I am always looking at the sa
 board: dragging on the top view moves the bottom view in the opposite direction (mirrored), keeping
 the two views aligned.
 
+Note (superseded by Story 12.6's multi-board view model): the *invariant* holds — both panes
+always show the same physical region, and they pan together — but the on-screen direction no
+longer mirrors. The bottom pane now mirrors each board in place around its own centre instead
+of mirroring the whole viewport, so both panes share one view rectangle and panning either pane
+moves both in the same on-screen direction, like one document seen twice. For a single board at
+the default origin the rendered content is pixel-identical to before; designs whose board sits
+at a non-zero origin now show the bottom pane framed on that board (previously the mirrored
+viewport slid the frame off-board).
+
 **Story 3.6 — Board and pad colours** (implemented)
 As a user, I want the board and pad colours specified so that the workspace reads consistently and
 any change is a deliberate, recorded decision. Canonical defaults (as implemented in Epics 3/5):
@@ -1143,25 +1152,141 @@ around a compact drill hole and a placed pin (slightly larger than the hole) sti
 it cleanly. Placement still reads only the pad-side boxes, so a board can show holes on a
 side while refusing placements there if that side's pad box is off.
 
-**Story 12.6 — Multiple boards in one design** (not implemented)
+**Story 12.6 — Multiple boards in one design** (implemented)
 As a user, I want a design to hold more than one board, so that a project like a main
 board plus a daughter board lives in one design instead of two. Each board keeps its own
 pad grid, size and configuration (Stories 12.1–12.5) and its own contents — placed
 components, wires, nets — while the design keeps the shared things: net names, tab title,
 undo history. The design document format gains a boards array with a defensive parse: a
 v1 file with no boards field loads as today's single board, and old versions never read
-new fields they don't know. How boards are displayed side by side, and how wires may
-connect between them (the Future Ideas note "Wire board to board"), are out of scope here
-and get their own stories later.
+new fields they don't know. How boards are displayed side by side and how wires may connect
+between them (the Future Ideas note "Wire board to board") were originally out of scope
+here; the Decided notes below pull both into this feature.
 
-**Story 12.7 — Multi-board config UI** (not implemented)
+Decided (stacking and layout): boards stack vertically in one shared design space.
+Adding a board pops it in **one pad above** the board below it (the lower edge of the upper
+board just above the upper edge of the lower board, one pad of spacing). All boards share
+the same pad grid, and the workspace fits its zoom/viewBox to the **union** of all boards.
+Each board keeps its own origin, size, template and contents — placed components and wires
+move into the board object — while the design keeps the tab title and the snapshot-based
+undo history, so adding, removing, resizing and dragging a board are each one undo entry.
+
+Decided (no overlap, one rule): boards may never overlap. A board is dragged by its border
+and carries its components and wires to the new grid position; a drop that would intersect
+another board **cancels the move** (reverts to the original position). The same rule governs
+every other mutation: size changes and placement auto-grow are rejected or reverted when
+they would overlap a neighbour rather than allowed to overlap. Shrink-to-fit only shrinks,
+so it can never create an overlap.
+
+Decided (board names): the first board is named after the design itself and its name field
+stays hidden in the settings — the design name already shows on the tab. Once a second
+board exists, the added boards get visible name fields, each defaulting to the design name
+plus an incrementing number, counting up from the highest number in use. A board's name
+titles its settings block, its component block, its net block, and its section of the
+net-list export.
+
+Decided (cross-board wiring): the Future Ideas note "Wire board to board" moves up into
+this feature — a wire may run from a pad on one board to a pad on another. Cross-board
+wires go into their **own single net list** (one block for the whole design, with the usual
+rename affordance and per-list "Net N" numbering) and are **not appended to the per-board
+nets** of their endpoint boards; each board's own nets keep per-board numbering. The
+net-list export gains one titled section per board plus a cross-board section. Highlighting
+merges across the layers transitively — simple enough to include: hovering or selecting a
+net highlights every net electrically connected to it through a shared pad (board net to
+cross-board net to another board's net, and onward), via a pad-sharing adjacency over all
+nets with the closure computed at highlight time.
+
+Implemented (data model, multi-board rendering, Add board, cross-board wiring): the design
+document format now
+carries a `boards` array — each board holds its own settings, template, components and wires,
+plus a name — with a defensive parse: v1 files with a single board load as a one-board design,
+and the serializer keeps writing the legacy single-board mirror of the first board so old
+versions still read new files. **File > Add board** stacks a new board one pad row above the
+topmost one (aligned to its origin, named "<design> N" counting up from the highest suffix in
+use; one undo entry), and the workspace reframes to show every board when the new one would
+otherwise be off-view. Both panes render all boards: the view fits, clamps, zooms and pans to
+the union of the boards' pad fields, and the bottom pane mirrors each board in place around
+its own centre (boards keep their place between the panes — see the note on Story 3.5). The
+board under the cursor is the working board: placement, wiring, joint pins, drag and delete
+all target the board containing the point (outside every board, the first board answers, as
+before), reference designators number per board, and wires/components are found across all
+boards by id. Nets are computed per board and listed in per-board blocks titled with the
+board's name. Boards **drag by their border margin** (select mode): a press on the margin
+travels with the board, carrying its components and wires to the new pad-grid origin as one
+undo entry; Escape, or a drop that would land on another board's pad field, cancels the move
+and snaps the board back — boards never overlap. The same no-overlap rule guards every other
+mutation: the size inputs, perfboard presets, grow buttons and shrink-to-fit refuse a frame
+that would reach a neighbour (the grow buttons disable, the breadboard dialog warns and
+refuses), and placement auto-grow is refused with the part committing hanging off the edge,
+exactly as on a locked board (the settings blocks, the delete-board button and the per-board
+list blocks landed with Story 12.7's UI work, noted there). Cross-board wiring is implemented
+per the Decided note: a wire whose endpoint lands in another board's pad field is a
+cross-board wire; the nets holding them are lifted out of their home board into the design's
+**single cross-board net list** — its own block in the net list, with the usual rename
+affordance and "Net N" numbering that restarts for the list as a whole — and are **not
+appended to the endpoint boards' own nets**. A cross-board net holds **only the off-board
+wire segments and the pins they join** — one computation over every cross-board wire in the
+design (they chain through a shared pad on an intermediate board), with the pins of every
+board they touch and no template copper, so a ground link between two boards shows as the
+single wire between the two ground pins, never as either board's whole ground plane. Each
+board's own nets compute from its own copper minus the cross-board wires, so its plane stays
+whole on it. The net-list export gains one titled section per board (the board's
+name) plus a "Cross-board" section; a section title leads its section and a blank line
+separates sections. Highlighting merges: hovering or selecting a net highlights its
+pad-sharing closure — every net electrically connected to it through a shared soldered pad,
+transitively (board net to cross-board net to another board's net, and onward) — computed at
+highlight time, in both panes and the net list. A via tip passes over a pad without
+soldering, so via-only sharing never connects two nets. Dragging a board keeps cross-board
+connections alive: a cross-board wire's far end is anchored in the pad field it solders
+into, so moving the home board stretches the wire across to its neighbour instead of
+dragging that end off the connection, and moving the anchored-in board carries the anchored
+end along (anchoring is judged at the press frame, so a drag sweeping over a neighbour
+never pulls the neighbour's wire ends with it); the wire's bend point is copper on its home
+board and travels with it.
+
+**Story 12.7 — Multi-board config UI** (implemented)
 As a user, I want a configuration UI for a design's boards — so that I can add a board,
 remove one, and pick which board I am working on, and each board's settings (size, lock,
 border, pitch, pad sides) are reachable. A board selector (tabs or a list) chooses the
 active board; the settings section edits that board's configuration; adding a board starts
 it at the defaults (or a preset, Story 12.2). Removing a board is destructive and asks for
 confirmation. The UI follows the established patterns — the tab bar for selection, the
-toolbar settings section for configuration — and pairs with Story 12.6's data model.
+toolbar settings section for configuration — and pairs with Story 12.6's data model. The
+selector approach is superseded by the Decided note below.
+
+Decided (config UI): there is no board selector — all boards are always visible in both
+panes, and the board under the cursor is implicitly the working board: placement, wiring
+and selection target the board whose rectangle contains the pointer. The settings section
+becomes **one block per board**, in board order. Each block starts with the board's name
+field (hidden on the first board, per Story 12.6), then duplicates that board's full
+settings from the **preset/template picker** (a design may mix breadboards and perfboards)
+down to the shrink-to-fit button, and ends with a **delete board** button. Delete confirms
+through the established dialog pattern and removes the board with its components and wires;
+the last board cannot be deleted. Adding a board lives in the File menu ("Add board") and
+stacks per Story 12.6's rules. The component list and the net list are likewise duplicated
+per board, each titled with the board's name, alongside the single cross-board net list.
+
+Implemented (Add board, per-board settings, delete board, per-board lists): **File > Add board** is
+implemented — it stacks a new board per Story 12.6's rules (one pad row above the topmost,
+aligned origin, incrementing name, one undo entry) and both panes render every board (see
+Story 12.6's in-progress note). The settings section is now **one block per board**, in board
+order: every setting from the size inputs down to shrink-to-fit edits that block's board only,
+the added boards' blocks open with a name field (the first board's stays hidden — the design
+name shows on the tab; a rename is a label edit, no undo entry, and an empty name snaps back),
+and each block ends with a confirmed **Delete board** button — the board goes with its
+components and wires, plus any wire on another board ending on its pads, as one undo entry,
+and the last board cannot be deleted (the button is gone). Trimming is per board too: a
+board's used-pad bounding box is its own contents', never a neighbour's. The component list
+and the net list are likewise **one block per board**, titled with the board's name (a
+single-board design keeps its plain "Components" / "Nets" headings); the net list's filter
+applies across all blocks, and multi-board designs add a **Cross-board** block after the
+boards' — the design's single cross-board net list (Story 12.6's Decided note; a
+single-board design has no cross-board wires, hence no block). The net-list export carries
+one titled section per board plus the cross-board section, and highlighting merges across
+the layers (Story 12.6). One deviation from
+Story 12.8's text: a board stacked above the first one keeps its origin when switched to a
+breadboard — the (0, 0) reset would drop it onto its neighbour. Board dragging with the
+no-overlap rule has landed (noted under Story 12.6).
 
 **Story 12.8 — Solderless breadboard layouts** (implemented)
 As a user, I want to lay out a solderless breadboard in PerfDraw — the two common sizes:
@@ -1327,9 +1452,11 @@ the 0.1" default.
   stays here — templates would supply the pad grid (and possibly occupancy rules) a design starts
   from, instead of every board being a blank 0.1" rectangle.
 - ~~Multi-board design~~ — promoted to Epic 12 (Stories 12.6/12.7).
-- Wire board to board — off-board connections between boards of one design: named harness/cable
-  endpoints on each board that join into nets spanning the boards, so a wire leaving board A can be
-  tracked to its mate on board B. Natural partner of multi-board design.
+- Wire board to board — direct board-to-board wiring (a wire from a pad on one board to a pad
+  on another, collected into a single separate net list with transitive highlight merging) is
+  promoted to Epic 12 (Stories 12.6/12.7). What stays here: the richer harness/cable notion —
+  named endpoints on each board that join into nets spanning the boards, so a wire leaving
+  board A can be tracked to its mate on board B.
 - Multiple library folders / custom user libraries — v1 uses a single library folder.
 - Net labels drawn directly on the board (naming happens in the net list panel, Story 7.3).
 - Backend persistence / multi-user collaboration.

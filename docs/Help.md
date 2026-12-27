@@ -27,6 +27,8 @@ PerfDraw opens as a tab-based workspace: every tab is an independent **design** 
 board, wires and undo history.
 
 - **File → New design** opens a new tab.
+- **File → Add board** adds another board to the current design — see
+  [Multiple boards](#multiple-boards).
 - Click a tab's name to rename the design; Enter or a click away saves it, Escape cancels.
 - Tabs close with the ✕ on the tab; closing a tab discards its undo history.
 - The workspace (all open tabs) auto-saves to the browser's local storage continuously, so
@@ -46,8 +48,8 @@ The workspace shows the board as two panes side by side: the **top side** and th
   clicks, so near-side copper underneath stays easy to hit. The far side's pins still work —
   drag one to move that package.
 - **Zoom:** mouse wheel, anchored at the cursor.
-- **Pan:** right-drag. Panning is synchronized between the panes (the bottom pane moves the
-  opposite way on screen, staying on the same physical spot).
+- **Pan:** right-drag. Panning is synchronized between the panes — both move together and
+  stay on the same physical spot.
 
 ### One side or both
 
@@ -79,10 +81,59 @@ A breadboard is not a plain pad rectangle — it draws the way the real thing is
 The geometry is idealized — it sits on the 0.1" grid and reads as a breadboard, but it is not
 millimetre-perfect against any one physical board; PerfDraw is for relative layout and nets.
 A breadboard runs at a **fixed size**: the size inputs, Resize arrows and Shrink-to-fit stand
-down, and placing off an edge no longer grows it. Needing more holes means adding boards — a
-multi-board design is on the way. The net list hides the empty strips and buses by default
-(the filter checkbox, now persistent, is checked); the moment you solder a wire or a pin into
-one, it appears.
+down, and placing off an edge no longer grows it. Needing more holes means adding boards —
+see [Multiple boards](#multiple-boards). The net list hides the empty strips and buses by
+default (the filter checkbox, now persistent, is checked); the moment you solder a wire or a
+pin into one, it appears.
+
+### Multiple boards
+
+A design can hold more than one board — a main board plus a daughter board, for example.
+**File → Add board** adds one: it pops in **one pad row above** the topmost board, aligned to
+the same grid, and the view pulls back if the new board would otherwise be off-screen. Each
+board keeps its own size, settings and contents; the design keeps the shared things — tab
+title, net names and undo history. Adding a board is a single undo step.
+
+- **Both panes show every board**, stacked in one shared space. The bottom pane mirrors each
+  board in place, so boards keep their place between the panes.
+- **The board under the cursor is the working board.** Placing a part, drawing a wire,
+  dragging and deleting all act on the board containing the click — outside every board, the
+  first board answers, as before. Reference designators (U0, U1, …) number per board.
+- The view zooms, pans and fits to the **union** of the boards.
+
+The Settings section carries **one block per board** (see [Settings](#settings)) — each block
+edits that board only, the added boards' blocks open with a name field, and each ends with a
+confirmed **Delete board** button: the board goes with its components and wires, plus any wire
+on another board ending on its pads. The last board cannot be deleted.
+
+The **component list** and the **net list** likewise carry one block per board, titled with
+the board's name, so a multi-board design tells its boards apart at a glance; a single-board
+design shows the plain "Components" / "Nets" headings as before. The net list adds a
+**Cross-board** block after the boards' — the design's single cross-board net list (see
+below). The net list's filter applies across all blocks.
+
+**Boards drag by their border** — the margin around the pad field. In select mode, press on
+the margin and drag: the board carries its components and wires to the new position as a
+single undo step; Escape, or releasing over another board, puts it back. Boards never
+overlap: a drop that would land on another board's pads snaps back, and every resize that
+would reach a neighbour is refused — the grow buttons disable, the size inputs snap back,
+and a breadboard switch warns in its dialog. Placing a part near the edge still commits
+where you clicked; the board simply does not grow into a neighbour.
+
+**Wires can run between boards.** A wire whose end lands on another board's pads is a
+cross-board wire: it stays a wire on the board it was drawn on, but its net joins the
+design's single **cross-board net list** — the Cross-board block in the net list — instead
+of the endpoint boards' own nets, where "Net N" numbering restarts for the list as a whole.
+A cross-board net holds **only the off-board wire and the pins it joins** — a wire linking
+two ground pins shows as that one wire between the two pins, not as either board's whole
+ground plane; each board's own copper stays whole on its board.
+Cross-board nets rename and highlight like any other. **Highlighting merges across the
+layers:** hovering or selecting a net lights every net electrically connected to it through
+a shared pad — board net to cross-board net to another board's net, and onward — in both
+panes and the net list at once. A via passing over a pad without soldering does not connect.
+The **net-list export** gains one titled section per board plus the Cross-board section.
+Dragging either board keeps the connection alive: the end soldered to a board travels with
+it, and the wire stretches across to the other board — it never gets severed.
 
 ## The component library
 
@@ -176,8 +227,11 @@ pins) is one electrical net.
   nothing soldered into them: those with no soldered joint, and — on a breadboard — the empty
   strips and buses of untouched template copper. The moment a wire or a pin solders into a
   strip, it appears; uncheck the box to see every net.
-- **Hover a row** to highlight that net on both board panes; click a row to keep the highlight.
-- **File → Export net list…** downloads the active design's net list as plain text.
+- **Hover a row** to highlight that net on both board panes; click a row to keep the
+  highlight. On multi-board designs the highlight merges: nets connected to the hovered one
+  through a shared pad light up too (see [Multiple boards](#multiple-boards)).
+- **File → Export net list…** downloads the active design's net list as plain text — one
+  titled section per board plus a Cross-board section on multi-board designs.
 - Unrouted soldered ends show as red X marks in the net list.
 
 ## Selecting, highlighting and deleting
@@ -214,14 +268,21 @@ The left toolbar has three exclusive modes plus two always-visible lists:
   size (Tiny→Large) and colour swatches.
 - **Settings** — see [below](#settings).
 - **Component list** — one row per placed component: reference designator, **instance name**
-  and pin count, sorted by reference. Hovering a row rings the component's pins on both panes;
+  and pin count, sorted by reference (a multi-board design groups the rows into per-board
+  blocks titled with the board's name). Hovering a row rings the component's pins on both panes;
   clicking pins it. **Click the name** to rename the instance inline — every keystroke saves
   immediately, Enter or a click away finishes, Escape reverts.
-- **Net list** — see [Nets](#nets-and-the-net-list).
+- **Net list** — see [Nets](#nets-and-the-net-list) (per-board blocks on multi-board designs).
 
 ## Settings
 
-The Settings mode carries:
+The Settings mode carries **one block per board** — a design with several boards shows each
+board's settings in its own block, in board order, and each block edits that board only. The
+first board's block starts straight with its size (its name field stays hidden — the design
+name already shows on the tab); the other boards' blocks open with a **Board name** field and
+every block ends with a **Delete board** button, confirmed, that removes that board with its
+components and wires (the last board cannot be deleted). A single-board design shows the same
+block as it always did. Each block carries:
 
 - **Board size** — width/height in pads (1–250 per side) with an inch read-out.
 - **Preset** — pick a real board (6" × 4" → 56 × 36 pads, 4" × 3" → 36 × 26, 30 cm × 20 cm →
@@ -246,10 +307,12 @@ The Settings mode carries:
   golden pad; hole with the ring off is just the black dot; neither draws nothing.
 - **Lock size** — freezes the board at its current size: with the box checked, placing a
   component off an edge no longer grows the board — the component just hangs off the edge
-  where you clicked. Explicit resizes (the size inputs and Resize arrows) still apply.
+  where you clicked. Explicit resizes (the size inputs and Resize arrows) still apply, unless
+  they would overlap a neighbouring board (see [Multiple boards](#multiple-boards)).
   Per design, and saved with the design.
 - **Resize** — per-side arrows add/remove one unused pad row/column, plus **Shrink to fit**,
-  which trims the board flush around the design.
+  which trims the board flush around the design. On multi-board designs, growth or a flush
+  frame that would reach a neighbour's pads is refused — the arrows disable.
 - **Appearance** — "Shift to highlight" (hover scope flip).
 - **Labels** — a checkbox for each on-board label field: **Reference designators** (top edge),
   **Part names** (bottom edge — the instance name you edit in the component list, or the library
@@ -287,5 +350,6 @@ All settings persist across sessions.
 | `Shift` + wheel | Rotate pending/dragged component; flip Manhattan bend order while drawing; rotate ghost before placing |
 | `Ctrl` + wheel | Step the wire colour palette (wire tool) |
 | Right-drag | Pan (synchronized, mirrored between panes) |
+| Left-drag on a board's border margin | Move the board (select mode); a drop over another board snaps back |
 | Right-click | Via (free corner) while drawing |
 | `Ctrl/Cmd`-click | Add to the selection |

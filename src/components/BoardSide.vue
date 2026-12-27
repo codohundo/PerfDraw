@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, ref, watchEffect } from 'vue'
 import {
+  boardAt,
   lowestPinOffset,
   placedGeometry,
-  type BoardBorder,
-  type PlacedComponent,
+  sideHasPads,
+  type BoardState,
   type Rotation,
 } from '../stores/board'
 import {
@@ -16,9 +17,9 @@ import {
   type Wire,
   type WireRouting,
 } from '../model/wire'
-import { computeNets, netKey, type Net, type NetPin } from '../model/nets'
+import { netClosureKeys, netKey, type Net } from '../model/nets'
 import { pinLabelPlacement } from '../model/component'
-import type { BoardTemplate } from '../model/boardTemplates'
+import { getBoardTemplate } from '../model/boardTemplates'
 import { useLibraryStore } from '../stores/library'
 import { useUiStore } from '../stores/ui'
 
@@ -36,41 +37,28 @@ import { useUiStore } from '../stores/ui'
  * line from the wire's start point to the cursor while drawing.
  */
 const props = defineProps<{
-  width: number
-  height: number
-  originX: number
-  originY: number
-  /** Story 12.3: empty margin around the pad field, in pad pitches, per side. */
-  border: BoardBorder
+  /** The design's boards, in board order (Story 12.6: one pane draws them
+   *  all; each board's template resolves through getBoardTemplate). */
+  boards: BoardState[]
   /**
-   * Story 12.5: whether THIS side carries the golden pad ring. The top pane
-   * passes board.padsTop, the bottom board.padsBottom. This controls only the
-   * golden ring rendering (and, in the workspace, where parts may be placed) —
-   * never the black hole, which is governed globally by `showHoles`.
+   * Story 12.6: the design's nets — the boards' own nets plus the
+   * cross-board list — from the one shared computation (useDesignNets) the
+   * net list and export use, so hover highlight, list and export can never
+   * disagree. The pane no longer computes nets of its own.
    */
-  hasPads: boolean
+  nets: Net[]
   /**
-   * Story 12.5 follow-up: whether the black drill holes render on this pane.
-   * Driven by the board's master "render holes" toggle — when on, holes draw
-   * on both sides; when off, nowhere. Purely visual: pins, parts, wires and
-   * labels draw either way.
+   * Story 12.5: which side of each board carries the golden pad ring comes
+   * from the board's own padsTop/padsBottom (sideHasPads) — the pane passes
+   * its side via `mirror`. This controls only the golden ring rendering (and,
+   * in the workspace, where parts may be placed) — never the black hole,
+   * which follows each board's showHoles toggle.
    */
-  showHoles: boolean
-  /**
-   * Story 12.8: the board's breadboard template, or null for a plain
-   * perfboard. When present, the pad set comes from the template's holes (not
-   * the full rectangle) and the channel groove + bus rail lines draw. The
-   * workspace resolves board.template through getBoardTemplate and passes it
-   * to both panes.
-   */
-  template: BoardTemplate | null
   mirror: boolean
   viewBox: string
   label: string
-  components: PlacedComponent[]
   ghost: { x: number; y: number } | null
   ghostRotation: Rotation
-  wires: Wire[]
   wirePreview: {
     x1: number
     y1: number
@@ -111,59 +99,99 @@ const library = useLibraryStore()
 const ui = useUiStore()
 const mySide = props.mirror ? 'bottom' : 'top'
 
-const pads = computed(() => {
-  const list: Array<{ x: number; y: number }> = []
+/**
+ * Physical x → this pane's display x for one board. The bottom pane mirrors
+ * each board around its OWN horizontal centre (the far pad, not coordinate
+ * zero) — Story 12.6: boards keep their place between the panes, so every
+ * board flips in place instead of the whole design flipping as one.
+ */
+function screenX(b: BoardState, x: number): number {
+  return props.mirror ? 2 * b.originX + b.width - 1 - x : x
+}
+
+/** Story 12.6: one board's pad set, in this pane's display coordinates. */
+interface PadSpot {
+  x: number
+  y: number
+  /** Whether this pad's board renders the black drill hole. */
+  holes: boolean
+}
+
+function padPositions(b: BoardState): PadSpot[] {
+  const list: PadSpot[] = []
   // Story 12.8: a breadboard template supplies the hole set (with its bus
   // group gaps and the centre channel left empty); a perfboard is the full
   // rectangle. Template holes are local (0-based); the board places them at
   // its origin, and screenX mirrors the bottom pane as always.
-  if (props.template) {
-    for (const [x, y] of props.template.pads) {
-      list.push({ x: screenX(props.originX + x), y: props.originY + y })
+  const t = getBoardTemplate(b.template)
+  if (t) {
+    for (const [x, y] of t.pads) {
+      list.push({ x: screenX(b, b.originX + x), y: b.originY + y, holes: b.showHoles })
     }
     return list
   }
-  for (let y = props.originY; y < props.originY + props.height; y++) {
-    for (let x = props.originX; x < props.originX + props.width; x++) {
-      list.push({ x: screenX(x), y })
+  for (let y = b.originY; y < b.originY + b.height; y++) {
+    for (let x = b.originX; x < b.originX + b.width; x++) {
+      list.push({ x: screenX(b, x), y, holes: b.showHoles })
     }
   }
   return list
-})
+}
+
+/** The golden ring follows this side's pad setting, board by board. */
+const padRings = computed(() =>
+  props.boards.filter((b) => sideHasPads(b, mySide)).flatMap(padPositions),
+)
+
+/** The black drill hole follows each board's own holes toggle. */
+const padHoles = computed(() =>
+  props.boards.filter((b) => b.showHoles).flatMap(padPositions),
+)
 
 /**
  * Story 12.8: the breadboard's drawn markings — the centre channel groove and
- * the power-bus rail lines (red +, blue -). Both are full-width horizontal
- * bands, so the bottom pane's mirror leaves them visually unchanged. Null on
- * a perfboard, which draws neither.
+ * the power-bus rail lines (red +, blue -), one set per breadboard board.
+ * Both are full-width horizontal bands, so the bottom pane's mirror leaves
+ * them visually unchanged. Boards without a template draw neither.
  */
 const bbDecor = computed(() => {
-  const t = props.template
-  if (!t) return null
-  // Same extent as the board body rect: the mirrored frame on the bottom pane.
-  const x = props.mirror ? -props.border.right : props.originX - props.border.left
-  const w = props.width - 1 + props.border.left + props.border.right
-  return {
-    channel: {
-      x,
-      // The groove covers the empty channel rows, half a pitch beyond each end.
-      y: props.originY + t.channel.y0 - 0.5,
-      w,
-      h: t.channel.y1 - t.channel.y0 + 1,
-    },
-    buses: t.busRows.map((b) => ({
-      x1: x,
-      x2: x + w,
-      y: props.originY + b.y,
-      color: b.color,
-    })),
-  }
+  const out: Array<{
+    key: string
+    channel: { x: number; y: number; w: number; h: number }
+    buses: Array<{ x1: number; x2: number; y: number; color: string }>
+  }> = []
+  props.boards.forEach((b, i) => {
+    const t = getBoardTemplate(b.template)
+    if (!t) return
+    // Same extent as the board body rect: the mirrored frame on the bottom
+    // pane flips the body around the board's own centre (Story 12.6).
+    const x = props.mirror ? b.originX - b.border.right : b.originX - b.border.left
+    const w = b.width - 1 + b.border.left + b.border.right
+    out.push({
+      key: `bb${i}`,
+      channel: {
+        x,
+        // The groove covers the empty channel rows, half a pitch beyond each end.
+        y: b.originY + t.channel.y0 - 0.5,
+        w,
+        h: t.channel.y1 - t.channel.y0 + 1,
+      },
+      buses: t.busRows.map((row) => ({
+        x1: x,
+        x2: x + w,
+        y: b.originY + row.y,
+        color: row.color,
+      })),
+    })
+  })
+  return out
 })
 
 /**
  * Story 12.5: the pad mark is drawn as two independent pieces so the golden
  * ring and the black drill hole can be switched (and sized) apart — the ring
- * follows this side's `hasPads`, the hole the global `showHoles`:
+ * follows this side's pad setting (board by board), the hole each board's
+ * `showHoles` toggle:
  *   ring + hole  -> hollow gold ring + a smaller dark dot in the centre
  *   ring, no hole -> a solid golden pad (filled in, no black dot)
  *   hole, no ring -> just the dark dot
@@ -182,14 +210,6 @@ const HOLE_RADIUS = PAD_RADIUS * 0.6
 const PAD_OUTER_RADIUS = PAD_RADIUS + 0.06
 const PAD_RING_RADIUS = (PAD_OUTER_RADIUS + HOLE_RADIUS) / 2
 const PAD_RING_STROKE = PAD_OUTER_RADIUS - HOLE_RADIUS
-
-/**
- * Physical x → this pane's display x. The bottom pane mirrors around the
- * board's horizontal centre (the far pad, not coordinate zero).
- */
-function screenX(x: number): number {
-  return props.mirror ? props.originX + props.width - 1 - x : x
-}
 
 interface DrawnComponent {
   id: string
@@ -213,7 +233,10 @@ interface DrawnComponent {
 
 const drawn = computed<DrawnComponent[]>(() => {
   const out: DrawnComponent[] = []
-  for (const placed of props.components) {
+  // Story 12.6: every board's components draw, each through its own
+  // board's mirror transform.
+  for (const b of props.boards) {
+  for (const placed of b.components) {
     // Look up the full library entry (not just visible ones) so layouts
     // keep working when a part is tombstoned (Story 4.6).
     const comp = library.components.find((c) => c.guid === placed.guid)
@@ -226,7 +249,9 @@ const drawn = computed<DrawnComponent[]>(() => {
     const boxXs = [...geo.pins.map((p) => p.x), ...geo.outline.map((p) => p.x)]
     const boxYs = [...geo.pins.map((p) => p.y), ...geo.outline.map((p) => p.y)]
     const hasBox = boxXs.length > 0
-    const labelX = hasBox ? screenX((Math.min(...boxXs) + Math.max(...boxXs)) / 2) : screenX(placed.x)
+    const labelX = hasBox
+      ? screenX(b, (Math.min(...boxXs) + Math.max(...boxXs)) / 2)
+      : screenX(b, placed.x)
     // A hair off the top border: the text baseline sits 0.15 units above the
     // box top, so the label reads as attached to the package.
     const labelY = hasBox ? Math.min(...boxYs) - 0.15 : placed.y - 0.7
@@ -239,13 +264,13 @@ const drawn = computed<DrawnComponent[]>(() => {
       id: placed.id,
       seeThrough: placed.side !== mySide,
       pins: geo.pins.map((p) => ({
-        x: screenX(p.x),
+        x: screenX(b, p.x),
         y: p.y,
         number: p.number,
         name: p.name,
         pad: `${p.x},${p.y}`,
       })),
-      outline: geo.outline.map((p) => `${screenX(p.x)},${p.y}`).join(' '),
+      outline: geo.outline.map((p) => `${screenX(b, p.x)},${p.y}`).join(' '),
       // Story 5.4: the instance's reference designator (U0, R1, …); older
       // instances saved before designators existed fall back to the name.
       label: placed.ref || comp.name,
@@ -261,14 +286,22 @@ const drawn = computed<DrawnComponent[]>(() => {
       pinLabel,
     })
   }
+  }
   // See-through footprints first, solid ones on top.
-  out.sort((a, b) => Number(a.seeThrough) - Number(b.seeThrough))
+  out.sort((a, z) => Number(a.seeThrough) - Number(z.seeThrough))
   return out
 })
 
 const ghostDrawn = computed(() => {
   const comp = library.pendingComponent
   if (!props.ghost || !comp) return null
+  // Story 12.6: the ghost follows the board under the cursor (the first
+  // board when the cursor is outside every board).
+  const b = boardAt(
+    props.boards,
+    props.ghost.x,
+    props.ghost.y,
+  )
   // Anchor the ghost so the lowest-numbered pin sits on the cursor pad.
   const off = lowestPinOffset(comp, props.ghostRotation)
   const geo = placedGeometry(comp, {
@@ -277,8 +310,8 @@ const ghostDrawn = computed(() => {
     rotation: props.ghostRotation,
   })
   return {
-    pins: geo.pins.map((p) => ({ x: screenX(p.x), y: p.y })),
-    outline: geo.outline.map((p) => `${screenX(p.x)},${p.y}`).join(' '),
+    pins: geo.pins.map((p) => ({ x: screenX(b, p.x), y: p.y })),
+    outline: geo.outline.map((p) => `${screenX(b, p.x)},${p.y}`).join(' '),
   }
 })
 
@@ -292,8 +325,13 @@ interface DrawnWire {
   seeThrough: boolean
 }
 
-/** Physical path points → this pane's display coordinates. */
+/**
+ * Physical path points → this pane's display coordinates. The wire's board
+ * (Story 12.6) supplies the mirror transform; a wire drawn across two
+ * boards takes its transform from the board holding its start.
+ */
 function pathPoints(
+  b: BoardState,
   x1: number,
   y1: number,
   x2: number,
@@ -303,27 +341,38 @@ function pathPoints(
   mid?: { x: number; y: number },
 ): string {
   return wirePath(x1, y1, x2, y2, routing, bend, mid)
-    .map((p) => `${screenX(p.x)},${p.y}`)
+    .map((p) => `${screenX(b, p.x)},${p.y}`)
     .join(' ')
 }
 
 const drawnWires = computed<DrawnWire[]>(() =>
-  props.wires.map((w) => ({
-    id: w.id,
-    points: pathPoints(w.x1, w.y1, w.x2, w.y2, w.routing, w.bend, w.mid),
-    stroke: wireColorHex(w.color),
-    width: WIRE_SIZES[w.size],
-    hitWidth: Math.max(WIRE_SIZES[w.size], 0.8),
-    seeThrough: w.side !== mySide,
-  })),
+  props.boards.flatMap((b) =>
+    b.wires.map((w) => ({
+      id: w.id,
+      points: pathPoints(b, w.x1, w.y1, w.x2, w.y2, w.routing, w.bend, w.mid),
+      stroke: wireColorHex(w.color),
+      width: WIRE_SIZES[w.size],
+      hitWidth: Math.max(WIRE_SIZES[w.size], 0.8),
+      seeThrough: w.side !== mySide,
+    })),
+  ),
 )
 
 const previewDrawn = computed(() => {
   const p = props.wirePreview
   if (!p) return null
+  // Story 12.6: every preview point transforms through the board holding
+  // it, so a rubber band stretched across boards still draws correctly.
+  const points = wirePath(p.x1, p.y1, p.x2, p.y2, p.routing, p.bend)
+    .map((pt) => {
+      const b = boardAt(props.boards, pt.x, pt.y)
+      return `${screenX(b, pt.x)},${pt.y}`
+    })
+    .join(' ')
+  const anchorBoard = boardAt(props.boards, p.x1, p.y1)
   return {
-    points: pathPoints(p.x1, p.y1, p.x2, p.y2, p.routing, p.bend),
-    anchorX: screenX(p.x1),
+    points,
+    anchorX: screenX(anchorBoard, p.x1),
     anchorY: p.y1,
   }
 })
@@ -348,14 +397,16 @@ interface JointPin {
  * the board with no pin behind it. A pinless soldered end is a bare joint —
  * the net list shows it as a red X — so the board shows no circle either.
  */
-/** Pads carrying a component pin — any instance, either side. */
+/** Pads carrying a component pin — any instance, either side, any board. */
 const pinPads = computed(() => {
   const set = new Set<string>()
-  for (const placed of props.components) {
-    const comp = library.components.find((c) => c.guid === placed.guid)
-    if (!comp) continue
-    for (const p of placedGeometry(comp, placed).pins) {
-      set.add(`${p.x},${p.y}`)
+  for (const b of props.boards) {
+    for (const placed of b.components) {
+      const comp = library.components.find((c) => c.guid === placed.guid)
+      if (!comp) continue
+      for (const p of placedGeometry(comp, placed).pins) {
+        set.add(`${p.x},${p.y}`)
+      }
     }
   }
   return set
@@ -364,16 +415,18 @@ const pinPads = computed(() => {
 const jointPins = computed<JointPin[]>(() => {
   const pins = pinPads.value
   const joints = new Map<string, JointPin>()
-  for (const w of props.wires) {
-    const ends: Array<[number, number, boolean | undefined]> = [
-      [w.x1, w.y1, w.via1],
-      [w.x2, w.y2, w.via2],
-    ]
-    for (const [x, y, via] of ends) {
-      if (via) continue
-      const key = `${x},${y}`
-      if (!pins.has(key)) continue
-      if (!joints.has(key)) joints.set(key, { key, x: screenX(x), y })
+  for (const b of props.boards) {
+    for (const w of b.wires) {
+      const ends: Array<[number, number, boolean | undefined]> = [
+        [w.x1, w.y1, w.via1],
+        [w.x2, w.y2, w.via2],
+      ]
+      for (const [x, y, via] of ends) {
+        if (via) continue
+        const key = `${x},${y}`
+        if (!pins.has(key)) continue
+        if (!joints.has(key)) joints.set(key, { key, x: screenX(b, x), y })
+      }
     }
   }
   return [...joints.values()]
@@ -399,25 +452,27 @@ const grabNodes = computed<GrabNode[]>(() => {
   if (ui.mode !== 'select') return []
   const pins = pinPads.value
   const out: GrabNode[] = []
-  for (const w of props.wires) {
-    // The other side's wires are ghosts (Story 8.9): no grab nodes either,
-    // so they never sit on top of — and swallow clicks meant for — the
-    // near side.
-    if (w.side !== mySide) continue
-    const pts = wirePoints(w)
-    const kinds: Array<'start' | 'end' | 'bend'> =
-      pts.length === 3 ? ['start', 'bend', 'end'] : ['start', 'end']
-    pts.forEach((p, i) => {
-      const kind = kinds[i]
-      if (pins.has(`${p.x},${p.y}`)) return
-      out.push({
-        wireId: w.id,
-        kind,
-        key: `${w.id}:${kind}`,
-        x: screenX(p.x),
-        y: p.y,
+  for (const b of props.boards) {
+    for (const w of b.wires) {
+      // The other side's wires are ghosts (Story 8.9): no grab nodes either,
+      // so they never sit on top of — and swallow clicks meant for — the
+      // near side.
+      if (w.side !== mySide) continue
+      const pts = wirePoints(w)
+      const kinds: Array<'start' | 'end' | 'bend'> =
+        pts.length === 3 ? ['start', 'bend', 'end'] : ['start', 'end']
+      pts.forEach((p, i) => {
+        const kind = kinds[i]
+        if (pins.has(`${p.x},${p.y}`)) return
+        out.push({
+          wireId: w.id,
+          kind,
+          key: `${w.id}:${kind}`,
+          x: screenX(b, p.x),
+          y: p.y,
+        })
       })
-    })
+    }
   }
   return out
 })
@@ -437,35 +492,14 @@ function onNodeMouseDown(
 
 // --- Epic 7.1: net tracking + hover highlight ---
 
-/** Physical pins of every placed component (nets are physical, both sides). */
-const physicalPins = computed<NetPin[]>(() => {
-  const out: NetPin[] = []
-  for (const placed of props.components) {
-    const comp = library.components.find((c) => c.guid === placed.guid)
-    if (!comp) continue
-    for (const p of placedGeometry(comp, placed).pins) {
-      out.push({ x: p.x, y: p.y, componentId: placed.id, pinNumber: p.number })
-    }
-  }
-  return out
-})
-
-// Story 12.8: the breadboard's internal connections — the tie-point strips and
-// bus groups that are always one node — in physical board coordinates, so this
-// pane's net computation matches the net list's (one truth). A perfboard has no
-// template, hence no groups.
-const netGroups = computed(() => {
-  if (!props.template) return []
-  return props.template.groups.map((g) =>
-    g.map(([x, y]) => ({ x: props.originX + x, y: props.originY + y })),
-  )
-})
-
-const nets = computed(() => computeNets(props.wires, physicalPins.value, netGroups.value))
+// Story 12.6: the nets arrive as a prop — the one shared computation
+// (useDesignNets) the net list and export use — so hover highlight, list and
+// export can never disagree, and cross-board nets carry the pins of every
+// board they touch.
 
 const netOfWire = computed(() => {
   const m = new Map<string, Net>()
-  for (const n of nets.value) for (const id of n.wireIds) m.set(id, n)
+  for (const n of props.nets) for (const id of n.wireIds) m.set(id, n)
   return m
 })
 
@@ -506,7 +540,7 @@ watchEffect(() => {
     // 12.8: template copper (a strip or bus pad) counts too, so hovering an
     // untouched breadboard hole still lights its strip's net.
     const net =
-      nets.value.find(
+      props.nets.find(
         (n) =>
           n.pins.some((p) => `${p.x},${p.y}` === pad) ||
           n.pads.some((p) => !p.via && `${p.x},${p.y}` === pad) ||
@@ -591,7 +625,7 @@ const pinnedNetKey = computed(() => {
   }
   for (const p of ui.pinned) {
     if (p.kind !== 'wire') continue
-    const net = nets.value.find((n) => n.wireIds.includes(p.id))
+    const net = props.nets.find((n) => n.wireIds.includes(p.id))
     if (net) return netKey(net)
   }
   return null
@@ -625,39 +659,77 @@ const effectiveHighlightKey = computed(() => props.highlightKey ?? pinnedNetKey.
 const segHi = computed(() => {
   const id = ui.hoverWireId
   if (!id) return null
-  const w = props.wires.find((wire) => wire.id === id)
+  // Story 12.6: the hovered wire lives on one of the boards; find its home
+  // so the endpoint pads transform through the right board's mirror.
+  let home: BoardState | null = null
+  let w: Wire | null = null
+  for (const b of props.boards) {
+    const found = b.wires.find((wire) => wire.id === id)
+    if (found) {
+      home = b
+      w = found
+      break
+    }
+  }
   const drawnWire = drawnWires.value.find((dw) => dw.id === id)
-  if (!w || !drawnWire) return null
+  if (!home || !w || !drawnWire) return null
   return {
     wire: drawnWire,
     pads: [
-      { x: screenX(w.x1), y: w.y1, via: w.via1 === true },
-      { x: screenX(w.x2), y: w.y2, via: w.via2 === true },
+      { x: screenX(home, w.x1), y: w.y1, via: w.via1 === true },
+      { x: screenX(home, w.x2), y: w.y2, via: w.via2 === true },
     ],
   }
 })
 
-/** Screen-coordinate highlight bundle for the highlighted net. */
+/**
+ * Screen-coordinate highlight bundle for the highlighted net — and, since
+ * Story 12.6, its whole closure: every net electrically connected to it
+ * through a shared soldered pad (board net to cross-board net to another
+ * board's net, and onward) lights together, computed at highlight time over
+ * the pad-sharing adjacency of all the design's nets.
+ */
 const netHi = computed(() => {
   const key = effectiveHighlightKey.value
   if (!key) return null
-  const n = nets.value.find((net) => netKey(net) === key)
-  if (!n) return null
+  const keys = netClosureKeys(props.nets, key)
+  if (keys.size === 0) return null
+  const closure = props.nets.filter((n) => keys.has(netKey(n)))
+  const wireIds = new Set<string>()
+  for (const n of closure) for (const id of n.wireIds) wireIds.add(id)
   // Story 12.8: light the template copper too — the whole tie-point strip or
   // bus the net spans — not just its soldered ends. A pad soldered into the
   // template appears in both lists, so dedupe by pad (the circles key on it).
   const seen = new Set<string>()
   const pads: Array<{ x: number; y: number; via: boolean }> = []
-  for (const p of [...n.pads, ...n.templatePads]) {
-    const k = `${p.x},${p.y}`
-    if (seen.has(k)) continue
-    seen.add(k)
-    pads.push({ x: screenX(p.x), y: p.y, via: p.via })
+  // Story 12.6: each pad/pin transforms through the board holding it — the
+  // highlighted nets may span boards once cross-board wiring exists.
+  for (const n of closure) {
+    for (const p of [...n.pads, ...n.templatePads]) {
+      const k = `${p.x},${p.y}`
+      if (seen.has(k)) continue
+      seen.add(k)
+      const b = boardAt(props.boards, p.x, p.y)
+      pads.push({ x: screenX(b, p.x), y: p.y, via: p.via })
+    }
+  }
+  const pins: Array<{ x: number; y: number }> = []
+  const seenPins = new Set<string>()
+  for (const n of closure) {
+    for (const p of n.pins) {
+      // A pin on a pad two closure nets share (a cross-board net and its
+      // board's net both carry it) draws once.
+      const k = `${p.x},${p.y}`
+      if (seenPins.has(k)) continue
+      seenPins.add(k)
+      const b = boardAt(props.boards, p.x, p.y)
+      pins.push({ x: screenX(b, p.x), y: p.y })
+    }
   }
   return {
-    wires: drawnWires.value.filter((w) => n.wireIds.includes(w.id)),
+    wires: drawnWires.value.filter((w) => wireIds.has(w.id)),
     pads,
-    pins: n.pins.map((p) => ({ x: screenX(p.x), y: p.y })),
+    pins,
   }
 })
 </script>
@@ -666,76 +738,74 @@ const netHi = computed(() => {
   <div class="side">
     <div class="side-label">{{ label }}</div>
     <svg class="side-svg" :viewBox="viewBox" preserveAspectRatio="xMidYMid meet">
-      <!-- Board body: the pad array plus the per-side border (Story 12.3;
-           the classic 1.5-pad margin is the default). Each margin measures
-           from the EDGE PAD CENTRES, so the rect spans
-           [originX-left, originX+width-1+right] — width-1+left+right wide,
-           NOT width+2*margin (the old code made the right/bottom margins a
-           pitch fatter than the left/top ones). Pads draw through screenX(),
-           so this pane's frame is the MIRRORED physical frame: the body rect
-           is the mirror of the top pane's extent — the physical RIGHT border
-           lands at x=-right here. Using the raw originX was invisible while
-           the board started at 0 and broke after a left trim moved the
-           origin (Story 9.6 bug). -->
+      <!-- Board body: one rect per board (Story 12.6) — the pad array plus
+           the per-side border (Story 12.3; the classic 1.5-pad margin is the
+           default). Each margin measures from the EDGE PAD CENTRES, so the
+           rect spans [originX-left, originX+width-1+right] —
+           width-1+left+right wide, NOT width+2*margin (the old code made the
+           right/bottom margins a pitch fatter than the left/top ones). Pads
+           draw through screenX(), so this pane's frame is the MIRRORED
+           physical frame: each board's rect is the mirror of its top-pane
+           extent around the board's own centre (Story 12.6) — the physical
+           RIGHT border lands at originX-right here. -->
       <rect
+        v-for="(b, i) in boards"
+        :key="`body${i}`"
         class="board-body"
-        :class="{ 'bb-body': !!template }"
-        :x="mirror ? -props.border.right : originX - props.border.left"
-        :y="originY - props.border.top"
-        :width="width - 1 + props.border.left + props.border.right"
-        :height="height - 1 + props.border.top + props.border.bottom"
+        :class="{ 'bb-body': !!getBoardTemplate(b.template) }"
+        :x="mirror ? b.originX - b.border.right : b.originX - b.border.left"
+        :y="b.originY - b.border.top"
+        :width="b.width - 1 + b.border.left + b.border.right"
+        :height="b.height - 1 + b.border.top + b.border.bottom"
         rx="0.8"
       />
       <!-- Story 12.8: the breadboard's markings, drawn under the pads — the
-           centre channel groove and the power-bus rail lines. A perfboard
-           (template null) draws neither. -->
-      <template v-if="bbDecor">
+           centre channel groove and the power-bus rail lines, one set per
+           breadboard board. A perfboard (no template) draws neither. -->
+      <template v-for="d in bbDecor" :key="d.key">
         <rect
           class="bb-channel"
-          :x="bbDecor.channel.x"
-          :y="bbDecor.channel.y"
-          :width="bbDecor.channel.w"
-          :height="bbDecor.channel.h"
+          :x="d.channel.x"
+          :y="d.channel.y"
+          :width="d.channel.w"
+          :height="d.channel.h"
           rx="0.3"
         />
         <line
-          v-for="(b, i) in bbDecor.buses"
-          :key="`bus${i}`"
-          :x1="b.x1"
-          :x2="b.x2"
-          :y1="b.y"
-          :y2="b.y"
+          v-for="(bus, bi) in d.buses"
+          :key="`bus${bi}`"
+          :x1="bus.x1"
+          :x2="bus.x2"
+          :y1="bus.y"
+          :y2="bus.y"
           class="bb-bus"
-          :class="b.color === 'red' ? 'bb-bus-red' : 'bb-bus-blue'"
+          :class="bus.color === 'red' ? 'bb-bus-red' : 'bb-bus-blue'"
         />
       </template>
       <!-- Story 12.5: the pad marks, drawn as two independent pieces. The
            golden ring follows this side's pad setting — hollow when the holes
            are on (the dark dot fills the centre), solid copper when they are
-           off (a filled-in pad). The black drill hole follows the global
-           "render holes" toggle, at HOLE_RADIUS (60% of the pad). Pins, parts,
-           wires and labels draw regardless. -->
-      <template v-if="hasPads">
-        <circle
-          v-for="pad in pads"
-          :key="`p${pad.x}-${pad.y}`"
-          :cx="pad.x"
-          :cy="pad.y"
-          :r="PAD_RING_RADIUS"
-          :stroke-width="PAD_RING_STROKE"
-          :class="showHoles ? 'pad-ring' : 'pad-solid'"
-        />
-      </template>
-      <template v-if="showHoles">
-        <circle
-          v-for="pad in pads"
-          :key="`h${pad.x}-${pad.y}`"
-          :cx="pad.x"
-          :cy="pad.y"
-          :r="HOLE_RADIUS"
-          class="pad-hole"
-        />
-      </template>
+           off (a filled-in pad). The black drill hole follows each board's
+           "render holes" toggle, at HOLE_RADIUS (60% of the pad). Pins,
+           parts, wires and labels draw regardless. Story 12.6: the lists
+           span every board of the design. -->
+      <circle
+        v-for="pad in padRings"
+        :key="`p${pad.x}-${pad.y}`"
+        :cx="pad.x"
+        :cy="pad.y"
+        :r="PAD_RING_RADIUS"
+        :stroke-width="PAD_RING_STROKE"
+        :class="pad.holes ? 'pad-ring' : 'pad-solid'"
+      />
+      <circle
+        v-for="pad in padHoles"
+        :key="`h${pad.x}-${pad.y}`"
+        :cx="pad.x"
+        :cy="pad.y"
+        :r="HOLE_RADIUS"
+        class="pad-hole"
+      />
 
       <!-- wires: solid on their own side, faded see-through on the other -->
       <polyline

@@ -1,4 +1,5 @@
 import type { LibraryComponent } from '../model/component'
+import type { Wire } from '../model/wire'
 
 /**
  * Board geometry defaults and types.
@@ -94,6 +95,22 @@ export interface BoardState {
    * crashes.
    */
   template: string
+  /**
+   * Story 12.6: the board's display name. Empty (the first board, and
+   * anything saved before multi-board existed) means "show the design's
+   * title" — the first board is named after the design and its name field
+   * stays hidden. Added boards default to the design title plus an
+   * incrementing number and show an editable name field.
+   */
+  name: string
+  /**
+   * Story 12.6: the board's wires. Wires moved from the design into the
+   * board so each board owns its whole contents; a wire whose ends sit on
+   * two different boards is a cross-board wire (Story 12.6's decided
+   * cross-board wiring) and lives in the design's cross-board net list
+   * instead of either board's.
+   */
+  wires: Wire[]
 }
 
 /** Story 12.3: the drawn margin around the pad field, one value per side. */
@@ -139,7 +156,62 @@ export function createDefaultBoard(): BoardState {
     showHoles: true,
     lockSize: false,
     template: '',
+    name: '',
+    wires: [],
   }
+}
+
+/**
+ * Story 12.6: the name a newly added board gets — the design title plus an
+ * incrementing number. The number counts up from the highest "<title> N"
+ * name already present, so boards stay distinguishable from the tab's name
+ * without the user typing anything.
+ */
+export function nextBoardName(title: string, boards: BoardState[]): string {
+  let max = 0
+  for (const b of boards) {
+    if (!b.name.startsWith(title)) continue
+    const m = /^\s+(\d+)$/.exec(b.name.slice(title.length))
+    if (m) max = Math.max(max, Number(m[1]))
+  }
+  return `${title} ${max + 1}`
+}
+
+/**
+ * Story 12.6: a fresh default board stacked one pad above the topmost
+ * existing board (smallest originY) and aligned to the same grid — same
+ * originX, one empty pad row between the two boards' pad fields. The first
+ * board of a design stacks at the default position instead. The caller
+ * records history and assigns the name.
+ */
+export function boardAbove(boards: BoardState[]): BoardState {
+  const nb = createDefaultBoard()
+  if (boards.length === 0) return nb
+  let top = boards[0]
+  for (const b of boards) if (b.originY < top.originY) top = b
+  nb.originX = top.originX
+  nb.originY = top.originY - nb.height - 1
+  return nb
+}
+
+/**
+ * Story 12.6: the board under a physical point — the board whose pad field
+ * covers it. Outside every board the first board answers, so clicks off the
+ * board still place on the first board exactly as they did before
+ * multi-board existed.
+ */
+export function boardAt(boards: BoardState[], x: number, y: number): BoardState {
+  for (const b of boards) {
+    if (
+      x >= b.originX &&
+      x < b.originX + b.width &&
+      y >= b.originY &&
+      y < b.originY + b.height
+    ) {
+      return b
+    }
+  }
+  return boards[0]
 }
 
 /** Story 12.5: whether one side of the board carries pads. */
@@ -148,6 +220,79 @@ export function sideHasPads(
   side: BoardSide,
 ): boolean {
   return side === 'top' ? board.padsTop : board.padsBottom
+}
+
+/**
+ * Story 12.6: the first OTHER board whose pad field intersects the given
+ * pad-field rectangle, or null when the rectangle clears every board. The
+ * pad field is the functional area: border margins may touch or reach over
+ * a neighbour (boards stack one pad row apart with their borders meeting),
+ * so only the pad fields count for the no-overlap rule.
+ */
+export function rectOverlapsBoards(
+  boards: BoardState[],
+  self: BoardState,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+): BoardState | null {
+  for (const b of boards) {
+    if (b === self) continue
+    if (
+      x < b.originX + b.width &&
+      b.originX < x + width &&
+      y < b.originY + b.height &&
+      b.originY < y + height
+    ) {
+      return b
+    }
+  }
+  return null
+}
+
+/**
+ * Story 12.6: the board whose BORDER margin — its drawn body outside the
+ * pad field — contains the point, or null when the point sits on any
+ * board's pad field or outside every body. The bottom pane mirrors each
+ * board in place, so with mirror=true the body rect is tested mirrored
+ * around the board's own centre: the physical RIGHT border lands on the
+ * left there. Board drag starts on these presses (Story 12.6); presses on
+ * a pad field belong to the pane's usual jobs.
+ */
+export function boardBorderAt(
+  boards: BoardState[],
+  x: number,
+  y: number,
+  mirror: boolean,
+): BoardState | null {
+  // The pad field wins: a point over any board's pads belongs to that
+  // board, even where a neighbour's border reaches over it.
+  for (const b of boards) {
+    if (
+      x >= b.originX &&
+      x < b.originX + b.width &&
+      y >= b.originY &&
+      y < b.originY + b.height
+    ) {
+      return null
+    }
+  }
+  for (const b of boards) {
+    const left = mirror ? b.originX - b.border.right : b.originX - b.border.left
+    const right = mirror
+      ? b.originX + b.width - 1 + b.border.left
+      : b.originX + b.width - 1 + b.border.right
+    if (
+      x >= left &&
+      x <= right &&
+      y >= b.originY - b.border.top &&
+      y <= b.originY + b.height - 1 + b.border.bottom
+    ) {
+      return b
+    }
+  }
+  return null
 }
 
 /** Rotate a point about the component origin by quarter-turns. */

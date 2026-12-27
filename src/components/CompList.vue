@@ -31,10 +31,21 @@ interface CompRow {
   deleted: boolean
 }
 
-const rows = computed<CompRow[]>(() => {
-  const design = workspace.activeDesign
-  if (!design) return []
-  return design.board.components
+interface CompBlock {
+  /**
+   * The board's name titles the block. A single-board design keeps the
+   * plain "Components" title, so the list reads exactly as it did before.
+   */
+  title: string
+  empty: string
+  rows: CompRow[]
+}
+
+/** One board's components as list rows: wiring pins out, sorted by ref. */
+function rowsOf(
+  placed: { id: string; guid: string; ref: string; name: string }[],
+): CompRow[] {
+  return placed
     .map((c): CompRow | null => {
       const lib = library.components.find((l) => l.guid === c.guid)
       // Wiring-tool pins are joints, not parts — the net list covers them.
@@ -54,6 +65,24 @@ const rows = computed<CompRow[]>(() => {
     .sort((a, b) =>
       a.ref.localeCompare(b.ref, undefined, { numeric: true }) || a.name.localeCompare(b.name),
     )
+}
+
+/**
+ * Story 12.7: one block per board, in board order, each titled with the
+ * board's name — the component list tells the boards apart. A single-board
+ * design keeps its one "Components" block, unchanged.
+ */
+const blocks = computed<CompBlock[]>(() => {
+  const design = workspace.activeDesign
+  if (!design) return []
+  const multi = design.boards.length > 1
+  return design.boards.map((b) => ({
+    title: multi ? b.name || design.title : 'Components',
+    empty: multi
+      ? 'No components on this board yet.'
+      : 'No components yet. Pick one from the Part menu to place it.',
+    rows: rowsOf(b.components),
+  }))
 })
 
 /** True when a row's component is in the pinned selection (Story 8.3/8.4). */
@@ -72,7 +101,7 @@ let editOriginal = ''
 const editInput = ref<HTMLInputElement | null>(null)
 
 function placedOf(id: string) {
-  return workspace.activeDesign?.board.components.find((c) => c.id === id) ?? null
+  return workspace.activeDesign?.boards.flatMap((b) => b.components).find((c) => c.id === id) ?? null
 }
 
 function startEdit(row: CompRow, event: Event): void {
@@ -132,18 +161,21 @@ function onEditKeydown(event: KeyboardEvent): void {
 
 <template>
   <section class="comp-list" aria-label="Component list">
-    <div class="comp-head">
-      <span class="comp-title">Components</span>
-      <span class="comp-count">{{ rows.length }}</span>
-    </div>
+    <!-- Story 12.7: one scrollable area holding a block per board (a
+         single-board design gets one "Components" block — the list reads as
+         it always did). Each block: the board's name, its count, its rows. -->
+    <div class="comp-scroll">
+      <template v-for="(block, bi) in blocks" :key="bi">
+        <div class="comp-head" :class="{ stacked: blocks.length > 1 && bi > 0 }">
+          <span class="comp-title">{{ block.title }}</span>
+          <span class="comp-count">{{ block.rows.length }}</span>
+        </div>
 
-    <p v-if="rows.length === 0" class="comp-empty">
-      No components yet. Pick one from the Part menu to place it.
-    </p>
+        <p v-if="block.rows.length === 0" class="comp-empty">{{ block.empty }}</p>
 
-    <ul v-else class="comp-rows">
+        <ul v-else class="comp-rows">
       <li
-        v-for="row in rows"
+        v-for="row in block.rows"
         :key="row.id"
         class="comp-row"
         :class="{
@@ -185,7 +217,9 @@ function onEditKeydown(event: KeyboardEvent): void {
           {{ row.pinCount === null ? '—' : `${row.pinCount} ${row.pinCount === 1 ? 'pin' : 'pins'}` }}
         </span>
       </li>
-    </ul>
+        </ul>
+      </template>
+    </div>
   </section>
 </template>
 
@@ -227,13 +261,27 @@ function onEditKeydown(event: KeyboardEvent): void {
   line-height: 1.5;
 }
 
+/* Story 12.7: the scrollable area holding every board's block — one
+   scrollbar serves the whole list. */
+.comp-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Story 12.7: blocks after the first get a hairline above. */
+.comp-head.stacked {
+  margin-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  padding-top: 6px;
+}
+
 .comp-rows {
   list-style: none;
   margin: 0;
   padding: 0;
-  overflow-y: auto;
-  flex: 1;
-  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 2px;

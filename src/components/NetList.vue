@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { useDesignNets } from '../composables/useDesignNets'
+import { useDesignNets, type NetRow } from '../composables/useDesignNets'
+import { netClosureKeys } from '../model/nets'
 import { useUiStore } from '../stores/ui'
+import { useWorkspaceStore } from '../stores/workspace'
 
 /**
  * The net list (Story 7.3): always visible at the bottom of the left toolbar,
@@ -10,13 +12,16 @@ import { useUiStore } from '../stores/ui'
  * copper as pairs of soldered points — pin labels where pads carry pins, a
  * red X for bare joints; mid-span pins split a wire into two pairs and via
  * corners where the wire keeps going are not shown (electrical junctions
- * only). Hovering a row highlights that net on both board panes, and hovering
- * a net on the board highlights its row here. Clicking a row pins/unpins the
+ * only). Hovering a row highlights that net — and every net connected to it
+ * through a shared pad (Story 12.6) — on both board panes, and hovering a net
+ * on the board lights its row and its connected rows here. Multi-board
+ * designs get one block per board plus a "Cross-board" block. Clicking a row pins/unpins the
  * net (Story 8.5): the pin highlights it on the board and makes it the Delete
  * key's target — the whole net goes with one press.
  */
 const { rows, setName } = useDesignNets()
 const ui = useUiStore()
+const workspace = useWorkspaceStore()
 
 // Story 7.5/12.8: the "filter" checkbox (persisted, default on — Story 12.8)
 // hides nets that have nothing soldered to them. Two cases: as before, nets
@@ -42,6 +47,46 @@ const visibleRows = computed(() =>
     : rows.value,
 )
 
+interface NetBlock {
+  /**
+   * The board's name titles the block. Empty on a single-board design —
+   * there the global "Nets" header is the only title, and the list reads
+   * exactly like the flat one did.
+   */
+  title: string
+  rows: NetRow[]
+  /** Story 12.6: the cross-board block — its empty message differs. */
+  cross: boolean
+}
+
+/**
+ * Story 12.7: one block per board, in board order, each titled with the
+ * board's name — the filter still applies across all of them (a hidden net
+ * is hidden on its board's block too).
+ *
+ * Story 12.6: multi-board designs add a "Cross-board" block after the
+ * boards' — the design's single cross-board net list. A single-board design
+ * has no cross-board wires, hence no cross block.
+ */
+const blocks = computed<NetBlock[]>(() => {
+  const design = workspace.activeDesign
+  if (!design) return []
+  if (design.boards.length <= 1) {
+    return [{ title: '', rows: visibleRows.value, cross: false }]
+  }
+  const out: NetBlock[] = design.boards.map((b, i) => ({
+    title: b.name || design.title,
+    rows: visibleRows.value.filter((r) => r.boardIndex === i),
+    cross: false,
+  }))
+  out.push({
+    title: 'Cross-board',
+    rows: visibleRows.value.filter((r) => r.boardIndex === -1),
+    cross: true,
+  })
+  return out
+})
+
 /**
  * Epic 8 (Story 8.3): a pinned wire keeps its net's row highlighted; a net
  * pinned from its own row (Story 8.5) highlights itself. With a
@@ -57,6 +102,18 @@ const pinnedNetKey = computed(() => {
     if (row) return row.key
   }
   return null
+})
+
+/**
+ * Story 12.6: the rows that light up — the hovered net's (or the pinned
+ * net's) whole closure: every net electrically connected to it through a
+ * shared soldered pad, transitively, across boards. The same closure the
+ * board panes highlight, computed over the one shared net list.
+ */
+const hiKeys = computed(() => {
+  const key = ui.hoverNetKey ?? pinnedNetKey.value
+  if (!key) return new Set<string>()
+  return netClosureKeys(rows.value.map((r) => r.net), key)
 })
 </script>
 
@@ -78,38 +135,54 @@ const pinnedNetKey = computed(() => {
       </label>
     </div>
 
-    <p v-if="visibleRows.length === 0" class="net-empty">
-      {{ rows.length === 0
-        ? 'No nets yet. Draw a wire between two points to create one.'
-        : 'No nets match the filter.' }}
-    </p>
+    <!-- Story 12.7: one scrollable area holding a block per board (a
+         single-board design gets one untitled block — the list reads as it
+         always did). Each block: the board's name, its net count, its rows. -->
+    <div class="net-scroll">
+      <template v-for="(block, bi) in blocks" :key="bi">
+        <div v-if="block.title" class="net-block-head" :class="{ stacked: bi > 0 }">
+          <span class="net-block-title">{{ block.title }}</span>
+          <span class="net-count">{{ block.rows.length }}</span>
+        </div>
 
-    <ul v-else class="net-rows">
-      <li
-        v-for="row in visibleRows"
-        :key="row.key"
-        class="net-row"
-        :class="{ active: ui.hoverNetKey === row.key || pinnedNetKey === row.key }"
-        @mouseenter="ui.setHoverNetKey(row.key)"
-        @mouseleave="ui.setHoverNetKey(null)"
-        @click="ui.togglePinned({ kind: 'net', id: row.key }, $event.ctrlKey || $event.metaKey)"
-      >
-        <input
-          class="net-name"
-          :value="row.name"
-          spellcheck="false"
-          aria-label="Net name"
-          @click.stop
-          @change="setName(row.key, ($event.target as HTMLInputElement).value.trim())"
-        />
-        <span class="net-points">
-          <template v-if="row.segments.length">
-            <span v-for="(seg, i) in row.segments" :key="i">(<span :class="{ bare: seg.a === null }">{{ seg.a ?? 'X' }}</span>,<span :class="{ bare: seg.b === null }">{{ seg.b ?? 'X' }}</span>)</span>
-          </template>
-          <template v-else>No soldered junctions</template>
-        </span>
-      </li>
-    </ul>
+        <p v-if="block.rows.length === 0" class="net-empty">
+          {{ block.cross
+            ? 'No cross-board nets yet.'
+            : block.title
+              ? 'No nets on this board yet.'
+              : rows.length === 0
+                ? 'No nets yet. Draw a wire between two points to create one.'
+                : 'No nets match the filter.' }}
+        </p>
+
+        <ul v-else class="net-rows">
+          <li
+            v-for="row in block.rows"
+            :key="row.key"
+            class="net-row"
+            :class="{ active: hiKeys.has(row.key) }"
+            @mouseenter="ui.setHoverNetKey(row.key)"
+            @mouseleave="ui.setHoverNetKey(null)"
+            @click="ui.togglePinned({ kind: 'net', id: row.key }, $event.ctrlKey || $event.metaKey)"
+          >
+            <input
+              class="net-name"
+              :value="row.name"
+              spellcheck="false"
+              aria-label="Net name"
+              @click.stop
+              @change="setName(row.key, ($event.target as HTMLInputElement).value.trim())"
+            />
+            <span class="net-points">
+              <template v-if="row.segments.length">
+                <span v-for="(seg, i) in row.segments" :key="i">(<span :class="{ bare: seg.a === null }">{{ seg.a ?? 'X' }}</span>,<span :class="{ bare: seg.b === null }">{{ seg.b ?? 'X' }}</span>)</span>
+              </template>
+              <template v-else>No soldered junctions</template>
+            </span>
+          </li>
+        </ul>
+      </template>
+    </div>
   </section>
 </template>
 
@@ -168,13 +241,42 @@ const pinnedNetKey = computed(() => {
   line-height: 1.5;
 }
 
+/* Story 12.7: the scrollable area below the fixed header — it holds every
+   board's block, so one scrollbar serves the whole list. */
+.net-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Story 12.7: a board's block title — quieter than the global "Nets"
+   header, with the board's net count beside it. Blocks after the first get
+   a hairline above. */
+.net-block-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 2px;
+}
+
+.net-block-head.stacked {
+  margin-top: 4px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  padding-top: 6px;
+}
+
+.net-block-title {
+  color: rgba(255, 255, 255, 0.75);
+  font-size: 11px;
+  font-weight: 600;
+}
+
 .net-rows {
   list-style: none;
   margin: 0;
   padding: 0;
-  overflow-y: auto;
-  flex: 1;
-  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 6px;

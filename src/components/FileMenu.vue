@@ -7,13 +7,13 @@ import { useEditorStore } from '../stores/editor'
 import LibraryManager from './LibraryManager.vue'
 import ComponentEditor from './ComponentEditor.vue'
 import { useDesignNets } from '../composables/useDesignNets'
-import { netListText } from '../model/nets'
+import { netListSectionsText } from '../model/nets'
 
 const workspace = useWorkspaceStore()
 const ui = useUiStore()
 const library = useLibraryStore()
 const editor = useEditorStore()
-const { rows } = useDesignNets()
+const { exportSections } = useDesignNets()
 const open = ref(false)
 const fileInput = ref<HTMLInputElement | null>(null)
 /** Story 4.4: separate picker for library imports. */
@@ -48,15 +48,13 @@ function save(): void {
 function exportNetList(): void {
   const design = workspace.activeDesign
   if (!design) return
-  // Story 12.8: skip nets made of only untouched template copper — an empty
-  // breadboard strip or bus has no wire and no pin, so there is nothing to
-  // list. Nets with a wire or a pin export as before (a both-via wire counts:
-  // it has a wire). The net-list filter stays display-only.
-  const text = netListText(
-    rows.value
-      .filter((r) => r.net.wireIds.length > 0 || r.net.pins.length > 0)
-      .map((r) => ({ name: r.name, points: r.points })),
-  )
+  // Story 12.6: the export is one titled section per board — the board's
+  // name, its nets — plus a "Cross-board" section for the design's
+  // cross-board nets; the title leads each section and a blank line
+  // separates sections. Story 12.8: untouched template copper stays skipped
+  // (an empty strip or bus has nothing to list); the net-list filter stays
+  // display-only.
+  const text = netListSectionsText(exportSections.value)
   const blob = new Blob([text ? `${text}\n` : ''], { type: 'text/plain' })
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
@@ -150,6 +148,15 @@ async function onFileChosen(event: Event): Promise<void> {
       <div class="dropdown" role="menu">
         <button role="menuitem" @click="workspace.addDesign(); close()">
           New design
+        </button>
+        <!-- Story 12.6: a second (and further) board for the active design,
+             stacked one pad above the topmost board. -->
+        <button
+          role="menuitem"
+          :disabled="!workspace.activeDesign"
+          @click="workspace.addBoard(); close()"
+        >
+          Add board
         </button>
         <button
           role="menuitem"

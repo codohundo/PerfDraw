@@ -3,12 +3,17 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import BoardSide from './BoardSide.vue'
 import { useLibraryStore } from '../stores/library'
 import {
-  createDefaultBoard,
+  boardAt,
+  boardBorderAt,
+  DEFAULT_BOARD_HEIGHT,
+  DEFAULT_BOARD_WIDTH,
   fitPlacement,
   lowestPinOffset,
   moveBlocked,
   placedGeometry,
+  rectOverlapsBoards,
   sideHasPads,
+  type BoardState,
   type PlacedComponent,
   type Rotation,
 } from '../stores/board'
@@ -24,17 +29,21 @@ import {
 } from '../model/wire'
 import { defaultRefPrefix, nextRef } from '../model/refprefix'
 import { isPinPart } from '../model/component'
-import { getBoardTemplate, isBreadboard } from '../model/boardTemplates'
+import { isBreadboard } from '../model/boardTemplates'
 import { useDesignEdits } from '../composables/useDesignEdits'
+import { useDesignNets } from '../composables/useDesignNets'
 import { useHistoryStore } from '../stores/history'
 import { uid } from '../utils/uid'
 
 /**
  * Dual-side board view (Story 3.1): top side left, bottom side right.
- * Both panes share one physical viewport (Story 3.5): the bottom side is the
- * mirror of the top, so panning one pane drags the other the opposite way on
- * screen while staying on the same physical part of the board. Wheel zooms
- * both (Story 3.4).
+ * Both panes share one physical viewport (Story 3.5): the bottom side is
+ * the mirror of the top, so both panes stay on the same physical part of
+ * the design while panning and zooming together. Wheel zooms both (Story
+ * 3.4). Story 12.6: each pane renders every board of the design, and the
+ * bottom pane mirrors each board in place around its own centre — boards
+ * keep their place between the panes instead of the whole design flipping
+ * as one.
  */
 
 interface View {
@@ -48,13 +57,38 @@ const library = useLibraryStore()
 const ui = useUiStore()
 // Story 8.5: Delete removes the pinned selection.
 const { deletePinned } = useDesignEdits()
+// Story 12.6: the design's nets — the one shared computation (useDesignNets)
+// the net list and export use — passed to both panes for highlighting.
+const { nets: designNets } = useDesignNets()
 // Story 2.2: every edit records a pre-edit snapshot; Ctrl+Z/Ctrl+Y step back/forward.
 const history = useHistoryStore()
-const board = computed(() => workspace.activeDesign?.board ?? createDefaultBoard())
-const wires = computed(() => workspace.activeDesign?.wires ?? [])
-// Story 12.8: the active board's breadboard template (null = plain perfboard),
-// resolved once and handed to both panes for rendering.
-const boardTemplate = computed(() => getBoardTemplate(board.value.template))
+// Story 12.6: a design's boards — the panes render all of them, and the
+// first board keeps the design-level jobs (settings, trimming) until the
+// per-board settings rework lands.
+const boards = computed<BoardState[]>(() => workspace.activeDesign?.boards ?? [])
+
+/**
+ * Story 12.6: the union of every board's pad field — the view fits, clamps
+ * and scales to this, so a multi-board design frames all its boards. For a
+ * single-board design this is exactly that board, as before.
+ */
+const union = computed(() => {
+  const list = boards.value
+  if (list.length === 0) {
+    return { minX: 0, maxX: DEFAULT_BOARD_WIDTH - 1, minY: 0, maxY: DEFAULT_BOARD_HEIGHT - 1 }
+  }
+  let minX = list[0].originX
+  let maxX = list[0].originX + list[0].width - 1
+  let minY = list[0].originY
+  let maxY = list[0].originY + list[0].height - 1
+  for (const b of list) {
+    minX = Math.min(minX, b.originX)
+    maxX = Math.max(maxX, b.originX + b.width - 1)
+    minY = Math.min(minY, b.originY)
+    maxY = Math.max(maxY, b.originY + b.height - 1)
+  }
+  return { minX, maxX, minY, maxY }
+})
 
 // View state per design so switching tabs keeps each design's framing.
 const views = reactive<Record<number, View>>({})
@@ -62,10 +96,13 @@ const views = reactive<Record<number, View>>({})
 function ensureView(): View {
   const id = workspace.activeId ?? -1
   if (!views[id]) {
-    // Slightly under 1 so the board body has a margin inside the pane.
+    // Slightly under 1 so the board body has a margin inside the pane. The
+    // centre uses the pad-field extent (width, not width-1) exactly as the
+    // pre-multi-board view did, so a single board frames identically.
+    const u = union.value
     views[id] = {
-      cx: board.value.originX + board.value.width / 2,
-      cy: board.value.originY + board.value.height / 2,
+      cx: u.minX + (u.maxX - u.minX + 1) / 2,
+      cy: u.minY + (u.maxY - u.minY + 1) / 2,
       zoom: 0.9,
     }
   }
@@ -94,10 +131,39 @@ watch(
 )
 
 // Story 9.4: an explicit board resize can leave the view centre outside the
-// new bounds — pull it back inside.
+// new bounds — pull it back inside. Story 12.6: the bounds are the union of
+// the boards, so a board added above (or resized) keeps the view valid.
 watch(
-  () => [board.value.width, board.value.height, board.value.originX, board.value.originY],
+  () => [union.value.minX, union.value.maxX, union.value.minY, union.value.maxY],
   () => clampView(),
+)
+
+// Story 12.6: a new board stacks above the topmost one, into pad rows the
+// view may not cover — the user should SEE it pop in. When the union no
+// longer fits the current window, pull the view back to frame every board;
+// when it still fits, leave the user's framing alone.
+watch(
+  () => boards.value.length,
+  (n, old) => {
+    if (old === undefined || n <= old) return
+    const u = union.value
+    const uw = u.maxX - u.minX + 1
+    const uh = u.maxY - u.minY + 1
+    const vw = unionWidth() / view.value.zoom
+    const vh = (vw * sizes.top.h) / sizes.top.w
+    const ccx = u.minX + uw / 2
+    const ccy = u.minY + uh / 2
+    const inside =
+      Math.abs(view.value.cx - ccx) <= (vw - uw) / 2 &&
+      Math.abs(view.value.cy - ccy) <= (vh - uh) / 2
+    if (inside) return
+    // Cap the zoom so the union fits (with a hair of margin) and re-centre.
+    const maxZoom = (unionWidth() * sizes.top.h) / (sizes.top.w * uh)
+    view.value.zoom = Math.min(view.value.zoom, Math.max(MIN_ZOOM, maxZoom * 0.95))
+    view.value.cx = ccx
+    view.value.cy = ccy
+    clampView()
+  },
 )
 
 // Pane pixel sizes, measured for px<->board-unit conversion.
@@ -161,7 +227,8 @@ function onKey(event: KeyboardEvent): void {
     (event.ctrlKey || event.metaKey) &&
     !inTextField(event) &&
     !nodeDrag &&
-    !compDrag
+    !compDrag &&
+    !boardDrag
   ) {
     const k = event.key.toLowerCase()
     if (k === 'z') {
@@ -210,6 +277,11 @@ function onKey(event: KeyboardEvent): void {
   // Story 8.7: Escape during a component move puts it back where it started.
   if (compDrag && event.key === 'Escape' && event.type === 'keydown') {
     cancelCompDrag()
+    return
+  }
+  // Story 12.6: Escape during a board drag puts the board back too.
+  if (boardDrag && event.key === 'Escape' && event.type === 'keydown') {
+    cancelBoardDrag()
     return
   }
   // Escape acts on the press only — handling the release too would run the
@@ -296,6 +368,7 @@ function cancelInProgress(): void {
   }
   if (wireFrom.value) cancelWire()
   if (compDrag) cancelCompDrag()
+  if (boardDrag) cancelBoardDrag()
 }
 
 function onBlur(): void {
@@ -305,34 +378,40 @@ function onBlur(): void {
 const MIN_ZOOM = 0.3
 const MAX_ZOOM = 40
 
-function unitsPerPixel(side: 'top' | 'bottom'): number {
-  return board.value.width / view.value.zoom / sizes[side].w
+/** Story 12.6: the view scales to the union of the boards' pad fields. */
+function unionWidth(): number {
+  const u = union.value
+  return u.maxX - u.minX + 1
 }
 
+function unitsPerPixel(side: 'top' | 'bottom'): number {
+  return unionWidth() / view.value.zoom / sizes[side].w
+}
+
+/**
+ * Story 12.6: both panes share one view rectangle — the bottom pane mirrors
+ * each board in place (BoardSide), so the same physical region shows on both
+ * sides without a mirrored viewBox. For a single-board design the rectangle
+ * is the board's, exactly as before.
+ */
 function viewBoxFor(side: 'top' | 'bottom'): string {
-  const vw = board.value.width / view.value.zoom
+  const vw = unionWidth() / view.value.zoom
   const size = sizes[side]
   const vh = (vw * size.h) / size.w
   const v = view.value
-  const vx =
-    side === 'top'
-      ? v.cx - vw / 2
-      : board.value.originX + board.value.width - 1 - v.cx - vw / 2
+  const vx = v.cx - vw / 2
   const vy = v.cy - vh / 2
   return `${vx} ${vy} ${vw} ${vh}`
 }
 
 function clampView(): void {
   const v = view.value
+  const u = union.value
   v.zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, v.zoom))
-  v.cx = Math.min(
-    board.value.originX + board.value.width + 10,
-    Math.max(board.value.originX - 10, v.cx),
-  )
-  v.cy = Math.min(
-    board.value.originY + board.value.height + 10,
-    Math.max(board.value.originY - 10, v.cy),
-  )
+  // The +11s match the pre-multi-board clamp (origin + size + 10 =
+  // max + 11), so panning behaves identically for a single board.
+  v.cx = Math.min(u.maxX + 11, Math.max(u.minX - 10, v.cx))
+  v.cy = Math.min(u.maxY + 11, Math.max(u.minY - 10, v.cy))
 }
 
 // --- Epic 5: pending-component ghost and placement (Stories 5.1/5.3) ---
@@ -372,12 +451,34 @@ function pointFromEvent(
   const ctm = svg?.getScreenCTM()
   if (!el || !svg || !ctm) return { x: 0, y: 0 }
   const p = new DOMPoint(event.clientX, event.clientY).matrixTransform(ctm.inverse())
-  // The bottom pane's viewBox is in mirrored display coordinates; undo that.
-  const physX =
-    side === 'bottom'
-      ? board.value.originX + board.value.width - 1 - p.x
-      : p.x
+  // Story 12.6: the bottom pane mirrors each board in place, and an
+  // in-place mirror maps a board's pad field onto itself — so the board
+  // under a display point is the same board as on the top pane. Undo that
+  // board's mirror to get the physical point (outside every board, the
+  // first board answers, matching the ghost's fallback).
+  const b = boardAt(boards.value, p.x, p.y)
+  const physX = side === 'bottom' ? 2 * b.originX + b.width - 1 - p.x : p.x
   return { x: Math.round(physX), y: Math.round(p.y) }
+}
+
+/**
+ * Story 12.6: the unrounded display point of an event in a pane's SVG —
+ * no mirror undo, no grid snap. The bottom pane mirrors each board in
+ * place, and a board's pad field maps onto itself under that mirror, so
+ * display coordinates hit-test against the mirrored body rects directly
+ * (boardBorderAt) and the drag only needs pixel deltas, never a physical
+ * point.
+ */
+function displayPoint(
+  side: 'top' | 'bottom',
+  event: MouseEvent,
+): { x: number; y: number } | null {
+  const el = side === 'top' ? topPaneEl.value : bottomPaneEl.value
+  const svg = el?.querySelector<SVGSVGElement>('svg')
+  const ctm = svg?.getScreenCTM()
+  if (!el || !svg || !ctm) return null
+  const p = new DOMPoint(event.clientX, event.clientY).matrixTransform(ctm.inverse())
+  return { x: p.x, y: p.y }
 }
 
 function onPaneMove(side: 'top' | 'bottom', event: MouseEvent): void {
@@ -398,12 +499,15 @@ function placeAt(side: 'top' | 'bottom', event: MouseEvent): void {
   const comp = library.pendingComponent
   const design = workspace.activeDesign
   if (!comp || !design) return
-  // Story 12.5: a side without pads takes no placements — the click does
-  // nothing and the part stays pending, like any refused placement.
-  if (!sideHasPads(design.board, side)) return
   // The ghost normally tracks the cursor; fall back to the click point so
   // placement never depends on a mousemove having happened.
   const spot = ghost[side] ?? pointFromEvent(side, event)
+  // Story 12.6: the board under the cursor is the target — outside every
+  // board the first board answers, placing (and growing) it as before.
+  const target = boardAt(design.boards, spot.x, spot.y)
+  // Story 12.5: a side without pads takes no placements — the click does
+  // nothing and the part stays pending, like any refused placement.
+  if (!sideHasPads(target, side)) return
   // The lowest-numbered pin lands on the clicked pad (Story 5.3 tweak).
   const off = lowestPinOffset(comp, ghostRot.value)
   const placed: PlacedComponent = {
@@ -413,9 +517,10 @@ function placeAt(side: 'top' | 'bottom', event: MouseEvent): void {
     x: spot.x - off.x,
     y: spot.y - off.y,
     rotation: ghostRot.value,
-    // Story 5.4: U0, U1, … — next free number for this part's prefix.
+    // Story 5.4: U0, U1, … — next free number for this part's prefix,
+    // numbered per board (Story 12.6).
     ref: nextRef(
-      design.board.components.map((c) => c.ref),
+      target.components.map((c) => c.ref),
       defaultRefPrefix(comp),
     ),
     // Story 5.5: the instance starts life named after its part; the
@@ -423,13 +528,13 @@ function placeAt(side: 'top' | 'bottom', event: MouseEvent): void {
     name: comp.name,
   }
   // One hole, one lead: if any pin of the component would land on a pad that
-  // already carries a pin (from any placed component, either side), the click
-  // does nothing at all — the part stays pending and the mode is unchanged,
-  // as if the click never happened. Checked before fitPlacement so a refused
-  // click leaves no trace, not even a grown board.
+  // already carries a pin (from any placed component, either side, any
+  // board), the click does nothing at all — the part stays pending and the
+  // mode is unchanged, as if the click never happened. Checked before
+  // fitPlacement so a refused click leaves no trace, not even a grown board.
   const geo = placedGeometry(comp, placed)
   for (const p of geo.pins) {
-    if (padHasPin(design.board.components, p.x, p.y)) return
+    if (padHasPin(design.boards.flatMap((b) => b.components), p.x, p.y)) return
   }
   // Story 2.2: one undo entry per placement (refused clicks record nothing).
   history.record(design)
@@ -438,10 +543,26 @@ function placeAt(side: 'top' | 'bottom', event: MouseEvent): void {
   // still commits, the component just hangs off the edge. Story 12.8: a
   // breadboard is fixed, so it never grows either (off-edge parts hang off,
   // exactly like a locked board).
-  if (!design.board.lockSize && !isBreadboard(design.board)) {
-    fitPlacement(design.board, placed, comp)
+  if (!target.lockSize && !isBreadboard(target)) {
+    // Story 12.6: auto-grow is refused when the grown board would land on a
+    // neighbouring board's pad field — the growth is put back and the part
+    // commits hanging off the edge, exactly like a locked or breadboard
+    // board. The placement itself is never refused for it.
+    const oX = target.originX
+    const oY = target.originY
+    const w = target.width
+    const h = target.height
+    fitPlacement(target, placed, comp)
+    if (
+      rectOverlapsBoards(design.boards, target, target.originX, target.originY, target.width, target.height)
+    ) {
+      target.originX = oX
+      target.originY = oY
+      target.width = w
+      target.height = h
+    }
   }
-  design.board.components.push(placed)
+  target.components.push(placed)
   // Placement is sticky: the component stays on the cursor so the user can
   // place copies until they pick another component or press Escape (which
   // returns to wire mode). Rotation is kept too, for repeated same-orientation
@@ -472,6 +593,13 @@ interface WireDraft {
   side: 'top' | 'bottom'
   x: number
   y: number
+  /**
+   * Story 12.6: the board the chain started on — committed segments land in
+   * that board's wire list. Later clicks may land on another board (the
+   * geometry allows cross-board wires; their net-list home arrives with the
+   * cross-board wiring work).
+   */
+  board: BoardState
 }
 
 // The wire's side is fixed when it starts (Story 6.4); later clicks may
@@ -553,10 +681,13 @@ function padHasPin(components: PlacedComponent[], x: number, y: number): boolean
 function ensureWirePin(x: number, y: number, side: 'top' | 'bottom'): void {
   const design = workspace.activeDesign
   if (!design) return
-  // Any pin already on this pad — a component pin or a wiring pin?
-  if (padHasPin(design.board.components, x, y)) return
+  // Any pin already on this pad — a component pin or a wiring pin, on any
+  // board?
+  if (padHasPin(design.boards.flatMap((b) => b.components), x, y)) return
   const pinPart = library.components.find(isPinPart)
   if (!pinPart) return // no "Pin" part in the library — nothing to name it with
+  // Story 12.6: the pin lands on the board holding the soldered point.
+  const target = boardAt(design.boards, x, y)
   const placed: PlacedComponent = {
     id: uid(),
     guid: pinPart.guid,
@@ -565,12 +696,12 @@ function ensureWirePin(x: number, y: number, side: 'top' | 'bottom'): void {
     y,
     rotation: 0,
     ref: nextRef(
-      design.board.components.map((c) => c.ref),
+      target.components.map((c) => c.ref),
       defaultRefPrefix(pinPart),
     ),
     name: pinPart.name,
   }
-  design.board.components.push(placed)
+  target.components.push(placed)
 }
 
 /**
@@ -585,7 +716,8 @@ function commitSegment(to: GhostSpot, via: boolean): void {
   // Story 2.2: one undo entry per committed segment (undo removes the whole
   // segment, pins the click named, and restores the chain state).
   if (workspace.activeDesign) history.record(workspace.activeDesign)
-  workspace.activeDesign?.wires.push({
+  // Story 12.6: the segment lands in the chain's starting board's wire list.
+  from.board.wires.push({
     id: uid(),
     side: from.side,
     x1: from.x,
@@ -605,7 +737,9 @@ function commitSegment(to: GhostSpot, via: boolean): void {
   // Epic 8: a soldered end of this segment puts a named pin on a bare pad.
   if (!chainStartVia.value) ensureWirePin(from.x, from.y, from.side)
   if (!via) ensureWirePin(to.x, to.y, from.side)
-  wireFrom.value = { side: from.side, x: to.x, y: to.y }
+  // The chain continues on its starting board even when a click landed
+  // elsewhere (Story 12.6).
+  wireFrom.value = { side: from.side, x: to.x, y: to.y, board: from.board }
   wireCursor.value = to
   chainStartVia.value = via
 }
@@ -617,7 +751,13 @@ function wireClick(side: 'top' | 'bottom', event: MouseEvent): void {
   const spot = wireCursor.value ?? pointFromEvent(side, event)
   const from = wireFrom.value
   if (!from) {
-    wireFrom.value = { side, x: spot.x, y: spot.y }
+    // Story 12.6: the chain starts on the board under the click.
+    wireFrom.value = {
+      side,
+      x: spot.x,
+      y: spot.y,
+      board: boardAt(boards.value, spot.x, spot.y),
+    }
     wireCursor.value = spot
     chainStartVia.value = false // a left click always connects
     return
@@ -655,14 +795,17 @@ function wireViaClick(side: 'top' | 'bottom', event: MouseEvent): void {
 function onWirePress(wireId: string, side: 'top' | 'bottom', event: MouseEvent): void {
   const design = workspace.activeDesign
   if (!design) return
-  const w = design.wires.find((wire) => wire.id === wireId)
+  // Story 12.6: the wire lives on one board — find its home before editing.
+  const home = design.boards.find((b) => b.wires.some((wire) => wire.id === wireId))
+  if (!home) return
+  const w = home.wires.find((wire) => wire.id === wireId)
   if (!w) return
   // Story 2.2: a tap solders, splits or unsolders — every path here mutates,
   // so one undo entry covers the whole tap.
   history.record(design)
   const p = pointFromEvent(side, event)
   const pts = wirePoints(w)
-  const idx = design.wires.indexOf(w)
+  const idx = home.wires.indexOf(w)
   // Closest point ON the wire: project the click onto every segment of the
   // path. A tap near a vertex lands on the vertex (endpoint or Manhattan
   // bend); a tap mid-span lands between vertices, on the wire itself.
@@ -699,7 +842,7 @@ function onWirePress(wireId: string, side: 'top' | 'bottom', event: MouseEvent):
       routing: w.routing,
       ...(w.bend ? { bend: w.bend } : {}),
     }
-    design.wires.splice(
+    home.wires.splice(
       idx,
       1,
       {
@@ -752,8 +895,14 @@ function onWirePress(wireId: string, side: 'top' | 'bottom', event: MouseEvent):
   // (a bare pad gets a TP instance; a pad that already has a pin is left be).
   ensureWirePin(tapX, tapY, side)
 
-  // Start the new chain on the soldered point (a left click connects).
-  wireFrom.value = { side, x: tapX, y: tapY }
+  // Start the new chain on the soldered point (a left click connects), on
+  // the board holding it (Story 12.6).
+  wireFrom.value = {
+    side,
+    x: tapX,
+    y: tapY,
+    board: boardAt(boards.value, tapX, tapY),
+  }
   wireCursor.value = { x: tapX, y: tapY }
   chainStartVia.value = false
 }
@@ -798,18 +947,14 @@ function onWheel(side: 'top' | 'bottom', event: WheelEvent): void {
   const py = event.clientY - rect.top
   const ux = unitsPerPixel(side)
 
-  // Physical board point under the cursor before zooming.
-  const mirrorX = (physical: number): number =>
-    board.value.originX + board.value.width - 1 - physical
-  const vx =
-    side === 'top'
-      ? view.value.cx - (board.value.width / view.value.zoom) / 2
-      : mirrorX(view.value.cx) - (board.value.width / view.value.zoom) / 2
-  const vy =
-    view.value.cy - ((board.value.width / view.value.zoom) * sizes[side].h) / sizes[side].w / 2
-  let physX = vx + px * ux
+  // Physical board point under the cursor before zooming. Story 12.6: both
+  // panes share one view rectangle and each board mirrors in place, so
+  // there is no mirror to undo on the bottom pane any more.
+  const vw = unionWidth() / view.value.zoom
+  const vx = view.value.cx - vw / 2
+  const vy = view.value.cy - ((vw * sizes[side].h) / sizes[side].w) / 2
+  const physX = vx + px * ux
   const physY = vy + py * ux
-  if (side === 'bottom') physX = mirrorX(physX)
 
   const factor = event.deltaY < 0 ? 1.15 : 1 / 1.15
   view.value.zoom *= factor
@@ -817,13 +962,11 @@ function onWheel(side: 'top' | 'bottom', event: WheelEvent): void {
 
   // Keep that physical point under the cursor after zooming.
   const uxNew = unitsPerPixel(side)
-  const vwNew = board.value.width / view.value.zoom
+  const vwNew = unionWidth() / view.value.zoom
   const vhNew = (vwNew * sizes[side].h) / sizes[side].w
-  const vxNew =
-    side === 'top' ? physX - px * uxNew : mirrorX(physX) - px * uxNew
+  const vxNew = physX - px * uxNew
   const vyNew = physY - py * uxNew
-  view.value.cx =
-    side === 'top' ? vxNew + vwNew / 2 : mirrorX(vxNew + vwNew / 2)
+  view.value.cx = vxNew + vwNew / 2
   view.value.cy = vyNew + vhNew / 2
   clampView()
 }
@@ -850,6 +993,14 @@ function onMouseDown(side: 'top' | 'bottom', event: MouseEvent): void {
     // pads, joint pins — items stop their own presses) clears the pin.
     if (ui.mode === 'select') {
       ui.setPinned(null)
+      // Story 12.6: a press on a board's border margin (its body outside
+      // the pad field) starts a board drag — the press that never travels
+      // stays the click that just cleared the pin.
+      const dp = displayPoint(side, event)
+      const b = dp
+        ? boardBorderAt(boards.value, dp.x, dp.y, side === 'bottom')
+        : null
+      if (b) startBoardDrag(b, side, event)
       return
     }
     // Story 6.1: plain left clicks draw wires between perf points/pins.
@@ -871,13 +1022,10 @@ function onMouseMove(event: MouseEvent): void {
   drag.x = event.clientX
   drag.y = event.clientY
   drag.moved += Math.abs(dx) + Math.abs(dy)
-  if (drag.side === 'top') {
-    view.value.cx -= dx * ux
-  } else {
-    // Mirrored side: dragging right moves the physical center the other way,
-    // which makes the bottom pane appear to move opposite to the top pane.
-    view.value.cx += dx * ux
-  }
+  // Story 12.6: both panes share one view rectangle, so panning either pane
+  // moves both together; each board's content still mirrors in place on the
+  // bottom pane (BoardSide), so the same physical region stays visible.
+  view.value.cx -= dx * ux
   view.value.cy -= dy * ux
   clampView()
 }
@@ -920,8 +1068,10 @@ const NODE_DRAG_SLOP_PX = 3
 
 function onNodeDrag(wireId: string, kind: 'start' | 'end' | 'bend', event: MouseEvent): void {
   const design = workspace.activeDesign
-  const w = design?.wires.find((wire) => wire.id === wireId)
-  if (!design || !w) return
+  // Story 12.6: the wire's board is wherever the wire lives.
+  const home = design?.boards.find((b) => b.wires.some((wire) => wire.id === wireId))
+  const w = home?.wires.find((wire) => wire.id === wireId)
+  if (!home || !w) return
   nodeDrag = {
     wireId,
     kind,
@@ -966,7 +1116,7 @@ function onNodeDragMove(event: MouseEvent): void {
     nd.moved = true
   }
   const design = workspace.activeDesign
-  const w = design?.wires.find((wire) => wire.id === nd.wireId)
+  const w = design?.boards.flatMap((b) => b.wires).find((wire) => wire.id === nd.wireId)
   if (!design || !w) return
   const side = paneUnder(event.clientX, event.clientY)
   if (!side) return // over the toolbar or menus: hold the last position
@@ -1001,7 +1151,7 @@ function onNodeDragUp(event: MouseEvent): void {
     // (Story 8.3) — unless the wire was deleted mid-press. Story 8.4:
     // Ctrl/Cmd-click adds the wire to the selection.
     const design = workspace.activeDesign
-    if (design?.wires.some((wire) => wire.id === finished.wireId)) {
+    if (design?.boards.some((b) => b.wires.some((wire) => wire.id === finished.wireId))) {
       ui.togglePinned({ kind: 'wire', id: finished.wireId }, event.ctrlKey || event.metaKey)
     }
   }
@@ -1016,7 +1166,9 @@ function cancelNodeDrag(): void {
   if (!finished) return
   // Story 2.2: a cancelled re-route is not an edit — forget its snapshot.
   if (finished.recorded && workspace.activeDesign) history.discardLast(workspace.activeDesign)
-  const w = workspace.activeDesign?.wires.find((wire) => wire.id === finished.wireId)
+  const w = workspace.activeDesign?.boards
+    .flatMap((b) => b.wires)
+    .find((wire) => wire.id === finished.wireId)
   if (!w) return
   w.x1 = finished.orig.x1
   w.y1 = finished.orig.y1
@@ -1047,7 +1199,10 @@ interface CompDrag {
 let compDrag: CompDrag | null = null
 
 function onCompDrag(id: string, event: MouseEvent): void {
-  const placed = workspace.activeDesign?.board.components.find((c) => c.id === id)
+  // Story 12.6: the component lives on one board — find it wherever it is.
+  const placed = workspace.activeDesign?.boards
+    .flatMap((b) => b.components)
+    .find((c) => c.id === id)
   if (!placed) return
   const side = paneUnder(event.clientX, event.clientY)
   if (!side) return
@@ -1083,7 +1238,7 @@ function onCompDragMove(event: MouseEvent): void {
     cd.moved = true
   }
   const design = workspace.activeDesign
-  const placed = design?.board.components.find((c) => c.id === cd.id)
+  const placed = design?.boards.flatMap((b) => b.components).find((c) => c.id === cd.id)
   if (!design || !placed) return
   const side = paneUnder(event.clientX, event.clientY)
   if (!side) return // over the toolbar or menus: hold the last position
@@ -1109,7 +1264,7 @@ function rotateCompDrag(dir: 1 | 3): void {
   const cd = compDrag
   if (!cd) return
   const design = workspace.activeDesign
-  const placed = design?.board.components.find((c) => c.id === cd.id)
+  const placed = design?.boards.flatMap((b) => b.components).find((c) => c.id === cd.id)
   if (!design || !placed) return
   // Story 2.2: one snapshot before the drag's first mutation — whether that
   // was the first movement or the first rotation.
@@ -1135,7 +1290,7 @@ function onCompDragUp(event: MouseEvent): void {
   const cd = compDrag
   if (!cd) return
   const design = workspace.activeDesign
-  const placed = design?.board.components.find((c) => c.id === cd.id)
+  const placed = design?.boards.flatMap((b) => b.components).find((c) => c.id === cd.id)
   if (!cd.moved) {
     // A press without travel is a click: pin/unpin the component (8.3);
     // Ctrl/Cmd-click adds it to the selection (Story 8.4).
@@ -1152,7 +1307,8 @@ function onCompDragUp(event: MouseEvent): void {
   const libComp = library.components.find((c) => c.guid === placed.guid)
   if (!libComp) return
   const otherPinPads = new Set<string>()
-  for (const other of design.board.components) {
+  // Story 12.6: occupancy is physical — a pin on any board blocks the move.
+  for (const other of design.boards.flatMap((b) => b.components)) {
     if (other.id === cd.id) continue
     const part = library.components.find((c) => c.guid === other.guid)
     if (!part) continue
@@ -1193,7 +1349,10 @@ function commitCompDrag(cd: CompDrag, placed: PlacedComponent): void {
   for (let i = 0; i < before.length; i++) {
     remap.set(`${before[i].x},${before[i].y}`, { x: after[i].x, y: after[i].y })
   }
-  design.wires = relocateWireEnds(design.wires, remap)
+  // Story 12.6: wires soldered to the moved pins may live on any board.
+  for (const b of design.boards) {
+    b.wires = relocateWireEnds(b.wires, remap)
+  }
 }
 
 /** Story 8.7: Escape mid-move puts the component back where it started. */
@@ -1203,11 +1362,200 @@ function cancelCompDrag(): void {
   endCompDrag()
   // Story 2.2: a cancelled move is not an edit — forget its snapshot.
   if (cd.recorded && workspace.activeDesign) history.discardLast(workspace.activeDesign)
-  const placed = workspace.activeDesign?.board.components.find((c) => c.id === cd.id)
+  const placed = workspace.activeDesign?.boards
+    .flatMap((b) => b.components)
+    .find((c) => c.id === cd.id)
   if (!placed) return
   placed.x = cd.orig.x
   placed.y = cd.orig.y
   placed.rotation = cd.orig.rotation
+}
+
+// --- Story 12.6: dragging a board by its border margin ---
+
+interface BoardDrag {
+  board: BoardState
+  side: 'top' | 'bottom'
+  /** The board's origin when the press started, for cancel and snap-back. */
+  origX: number
+  origY: number
+  moved: boolean
+  /** Story 2.2: the drag's undo entry was recorded before its first mutation. */
+  recorded: boolean
+  startX: number
+  startY: number
+}
+
+let boardDrag: BoardDrag | null = null
+
+function startBoardDrag(b: BoardState, side: 'top' | 'bottom', event: MouseEvent): void {
+  boardDrag = {
+    board: b,
+    side,
+    origX: b.originX,
+    origY: b.originY,
+    moved: false,
+    recorded: false,
+    startX: event.clientX,
+    startY: event.clientY,
+  }
+  window.addEventListener('mousemove', onBoardDragMove)
+  window.addEventListener('mouseup', onBoardDragUp)
+}
+
+function endBoardDrag(): void {
+  boardDrag = null
+  window.removeEventListener('mousemove', onBoardDragMove)
+  window.removeEventListener('mouseup', onBoardDragUp)
+}
+
+/**
+ * Move a board to a new pad-grid origin, carrying its components and wires
+ * along — everything on it keeps its place on the board. The drag applies
+ * absolute deltas from the press origin, so cancelling is the same call
+ * with the original origin back.
+ *
+ * Story 12.6: a cross-board wire's far end is anchored in the other board's
+ * pad field, so it never travels with a wholesale translation. When the
+ * wire's home board moves, the anchored end stays soldered to its neighbour
+ * and the wire stretches across; when the anchored-in board moves, that end
+ * travels with it and the home end stays. The bend point is copper on the
+ * wire's home board, so it travels with the home board only.
+ *
+ * `anchorX`/`anchorY` is where the board sat when the drag began: every
+ * anchoring decision runs against that frame, never the board's transient
+ * position mid-drag. (A drag may sweep the moving board's field over a
+ * neighbour's pads — overlap is only refused at drop — and per-frame
+ * membership would drag the neighbour's wire ends along for the ride.)
+ * Outside a drag there is no transient position, so the origin itself is
+ * the anchor.
+ */
+function moveBoardTo(
+  design: { boards: BoardState[] },
+  b: BoardState,
+  tx: number,
+  ty: number,
+  anchorX = b.originX,
+  anchorY = b.originY,
+): void {
+  const dx = tx - b.originX
+  const dy = ty - b.originY
+  if (dx === 0 && dy === 0) return
+  const atAnchor = (board: BoardState, x: number, y: number): boolean => {
+    const ox = board === b ? anchorX : board.originX
+    const oy = board === b ? anchorY : board.originY
+    return x >= ox && x < ox + board.width && y >= oy && y < oy + board.height
+  }
+  // True when the point was soldered into another board's pad field at the
+  // anchor frame — the wire end stays with that neighbour, not here.
+  const foreign = (x: number, y: number): boolean =>
+    design.boards.some((o) => o !== b && atAnchor(o, x, y))
+  for (const hb of design.boards) {
+    for (const w of hb.wires) {
+      if (hb === b) {
+        // The moving board's own wires: every end travels except the ones
+        // anchored in another board's pad field at the anchor frame.
+        if (!foreign(w.x1, w.y1)) {
+          w.x1 += dx
+          w.y1 += dy
+        }
+        if (!foreign(w.x2, w.y2)) {
+          w.x2 += dx
+          w.y2 += dy
+        }
+        if (w.mid) {
+          w.mid.x += dx
+          w.mid.y += dy
+        }
+      } else if (atAnchor(b, w.x1, w.y1) || atAnchor(b, w.x2, w.y2)) {
+        // Another board's wires: only the ends that sat on this board's
+        // pads at the anchor frame travel with it; the rest of the wire
+        // stays home and stretches across.
+        if (atAnchor(b, w.x1, w.y1)) {
+          w.x1 += dx
+          w.y1 += dy
+        }
+        if (atAnchor(b, w.x2, w.y2)) {
+          w.x2 += dx
+          w.y2 += dy
+        }
+      }
+    }
+  }
+  b.originX = tx
+  b.originY = ty
+  for (const c of b.components) {
+    c.x += dx
+    c.y += dy
+  }
+}
+
+function onBoardDragMove(event: MouseEvent): void {
+  const bd = boardDrag
+  if (!bd) return
+  if (!bd.moved) {
+    const dx = event.clientX - bd.startX
+    const dy = event.clientY - bd.startY
+    if (dx * dx + dy * dy < NODE_DRAG_SLOP_PX * NODE_DRAG_SLOP_PX) return
+    bd.moved = true
+  }
+  const design = workspace.activeDesign
+  if (!design || !design.boards.includes(bd.board)) return
+  // Story 2.2: one snapshot before the drag's first mutation — a press that
+  // never travels records nothing.
+  if (!bd.recorded) {
+    history.record(design)
+    bd.recorded = true
+  }
+  // Pixel deltas in the pane the drag started on: both panes share one
+  // view rectangle, and the mirror is display-only, so the same travel
+  // moves the board the same physical distance on either pane.
+  const ux = unitsPerPixel(bd.side)
+  const tx = bd.origX + Math.round((event.clientX - bd.startX) * ux)
+  const ty = bd.origY + Math.round((event.clientY - bd.startY) * ux)
+  // Story 12.6: cross-board anchoring is judged against the press frame,
+  // never the board's transient mid-drag position.
+  moveBoardTo(design, bd.board, tx, ty, bd.origX, bd.origY)
+}
+
+function onBoardDragUp(): void {
+  const bd = boardDrag
+  if (!bd) return
+  endBoardDrag()
+  if (!bd.moved) return // a press that never travelled is the pane's click
+  const design = workspace.activeDesign
+  if (!design || !design.boards.includes(bd.board)) return
+  // Story 12.6: a drop that would land on another board's pad field cancels
+  // the move — the board snaps back to where it started, and its undo entry
+  // goes with it. Boards never overlap.
+  if (
+    rectOverlapsBoards(
+      design.boards,
+      bd.board,
+      bd.board.originX,
+      bd.board.originY,
+      bd.board.width,
+      bd.board.height,
+    )
+  ) {
+    moveBoardTo(design, bd.board, bd.origX, bd.origY, bd.origX, bd.origY)
+    if (bd.recorded) history.discardLast(design)
+    return
+  }
+  // A valid drop: the board and its contents are already live in the model,
+  // and the recorded snapshot is the drag's single undo entry.
+}
+
+/** Story 12.6: Escape mid-drag puts the board back where it started. */
+function cancelBoardDrag(): void {
+  const bd = boardDrag
+  if (!bd) return
+  endBoardDrag()
+  const design = workspace.activeDesign
+  // Story 2.2: a cancelled drag is not an edit — forget its snapshot.
+  if (bd.recorded && design) history.discardLast(design)
+  if (!design || !design.boards.includes(bd.board)) return
+  moveBoardTo(design, bd.board, bd.origX, bd.origY, bd.origX, bd.origY)
 }
 
 onBeforeUnmount(() => {
@@ -1215,6 +1563,8 @@ onBeforeUnmount(() => {
   window.removeEventListener('mouseup', onNodeDragUp)
   window.removeEventListener('mousemove', onCompDragMove)
   window.removeEventListener('mouseup', onCompDragUp)
+  window.removeEventListener('mousemove', onBoardDragMove)
+  window.removeEventListener('mouseup', onBoardDragUp)
 })
 </script>
 
@@ -1259,21 +1609,13 @@ onBeforeUnmount(() => {
         @mouseleave="onPaneLeave('top')"
       >
         <BoardSide
-          :width="board.width"
-          :height="board.height"
-          :origin-x="board.originX"
-          :origin-y="board.originY"
-          :border="board.border"
-          :has-pads="board.padsTop"
-          :show-holes="board.showHoles"
-          :template="boardTemplate"
+          :boards="boards"
+          :nets="designNets"
           :mirror="false"
           :view-box="viewBoxFor('top')"
           label="Top side"
-          :components="board.components"
           :ghost="ghost.top"
           :ghost-rotation="ghostRot"
-          :wires="wires"
           :wire-preview="wirePreview"
           :highlight-key="ui.hoverNetKey"
           @wire-press="onWirePress"
@@ -1292,21 +1634,13 @@ onBeforeUnmount(() => {
         @mouseleave="onPaneLeave('bottom')"
       >
         <BoardSide
-          :width="board.width"
-          :height="board.height"
-          :origin-x="board.originX"
-          :origin-y="board.originY"
-          :border="board.border"
-          :has-pads="board.padsBottom"
-          :show-holes="board.showHoles"
-          :template="boardTemplate"
+          :boards="boards"
+          :nets="designNets"
           :mirror="true"
           :view-box="viewBoxFor('bottom')"
           label="Bottom side"
-          :components="board.components"
           :ghost="ghost.bottom"
           :ghost-rotation="ghostRot"
-          :wires="wires"
           :wire-preview="wirePreview"
           :highlight-key="ui.hoverNetKey"
           @wire-press="onWirePress"
