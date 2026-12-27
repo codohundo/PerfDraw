@@ -389,17 +389,32 @@ function unitsPerPixel(side: 'top' | 'bottom'): number {
 }
 
 /**
- * Story 12.6: both panes share one view rectangle — the bottom pane mirrors
- * each board in place (BoardSide), so the same physical region shows on both
- * sides without a mirrored viewBox. For a single-board design the rectangle
- * is the board's, exactly as before.
+ * Story 3.5 (restored): reflect a physical x around the middle of the FIRST
+ * board — the mirror axis the user chose. The bottom pane's viewBox is the
+ * mirror of the top's around this axis, so the two panes drag opposite on
+ * screen while the first board stays put (its mirror maps the board onto
+ * itself). Board contents keep their per-board in-place mirror; this only
+ * mirrors the view window.
+ */
+function mirrorX(physical: number): number {
+  const b = boards.value[0]
+  if (!b) return physical
+  return 2 * b.originX + b.width - 1 - physical
+}
+
+/**
+ * Story 3.5 (restored) + Story 12.6: the top pane uses the plain shared view
+ * rectangle. The bottom pane mirrors that rectangle around the first board's
+ * middle (mirrorX), which is what makes panning one pane drag the other the
+ * opposite way on screen. Each board's content still mirrors in place
+ * (BoardSide), so the first board reads identically on both sides.
  */
 function viewBoxFor(side: 'top' | 'bottom'): string {
   const vw = unionWidth() / view.value.zoom
   const size = sizes[side]
   const vh = (vw * size.h) / size.w
   const v = view.value
-  const vx = v.cx - vw / 2
+  const vx = side === 'top' ? v.cx - vw / 2 : mirrorX(v.cx) - vw / 2
   const vy = v.cy - vh / 2
   return `${vx} ${vy} ${vw} ${vh}`
 }
@@ -947,14 +962,16 @@ function onWheel(side: 'top' | 'bottom', event: WheelEvent): void {
   const py = event.clientY - rect.top
   const ux = unitsPerPixel(side)
 
-  // Physical board point under the cursor before zooming. Story 12.6: both
-  // panes share one view rectangle and each board mirrors in place, so
-  // there is no mirror to undo on the bottom pane any more.
+  // Physical board point under the cursor before zooming. Story 3.5
+  // (restored): the bottom pane's view is mirrored around the first board's
+  // middle, so its display point maps to a different physical point — undo
+  // that mirror so the zoom anchors on the spot the user actually sees.
   const vw = unionWidth() / view.value.zoom
-  const vx = view.value.cx - vw / 2
+  const vx = (side === 'top' ? view.value.cx : mirrorX(view.value.cx)) - vw / 2
   const vy = view.value.cy - ((vw * sizes[side].h) / sizes[side].w) / 2
-  const physX = vx + px * ux
+  let physX = vx + px * ux
   const physY = vy + py * ux
+  if (side === 'bottom') physX = mirrorX(physX)
 
   const factor = event.deltaY < 0 ? 1.15 : 1 / 1.15
   view.value.zoom *= factor
@@ -964,9 +981,9 @@ function onWheel(side: 'top' | 'bottom', event: WheelEvent): void {
   const uxNew = unitsPerPixel(side)
   const vwNew = unionWidth() / view.value.zoom
   const vhNew = (vwNew * sizes[side].h) / sizes[side].w
-  const vxNew = physX - px * uxNew
+  const vxNew = (side === 'top' ? physX : mirrorX(physX)) - px * uxNew
   const vyNew = physY - py * uxNew
-  view.value.cx = vxNew + vwNew / 2
+  view.value.cx = side === 'top' ? vxNew + vwNew / 2 : mirrorX(vxNew + vwNew / 2)
   view.value.cy = vyNew + vhNew / 2
   clampView()
 }
@@ -1022,10 +1039,16 @@ function onMouseMove(event: MouseEvent): void {
   drag.x = event.clientX
   drag.y = event.clientY
   drag.moved += Math.abs(dx) + Math.abs(dy)
-  // Story 12.6: both panes share one view rectangle, so panning either pane
-  // moves both together; each board's content still mirrors in place on the
-  // bottom pane (BoardSide), so the same physical region stays visible.
-  view.value.cx -= dx * ux
+  // Story 3.5 (restored): the bottom pane's view is mirrored around the first
+  // board's middle, so dragging IT moves the physical centre the other way —
+  // the two panes drag opposite on screen (drag the top left, the bottom goes
+  // right). Dragging either pane still moves that pane's content with the
+  // cursor. Vertical is not mirrored: the mirror axis is vertical.
+  if (drag.side === 'top') {
+    view.value.cx -= dx * ux
+  } else {
+    view.value.cx += dx * ux
+  }
   view.value.cy -= dy * ux
   clampView()
 }

@@ -206,14 +206,16 @@ the board. Both board views pan together such that I am always looking at the sa
 board: dragging on the top view moves the bottom view in the opposite direction (mirrored), keeping
 the two views aligned.
 
-Note (superseded by Story 12.6's multi-board view model): the *invariant* holds — both panes
-always show the same physical region, and they pan together — but the on-screen direction no
-longer mirrors. The bottom pane now mirrors each board in place around its own centre instead
-of mirroring the whole viewport, so both panes share one view rectangle and panning either pane
-moves both in the same on-screen direction, like one document seen twice. For a single board at
-the default origin the rendered content is pixel-identical to before; designs whose board sits
-at a non-zero origin now show the bottom pane framed on that board (previously the mirrored
-viewport slid the frame off-board).
+Note (Story 12.6 kept the per-board in-place content mirror; the mirrored pan was restored at
+the user's request): the *invariant* holds — both panes always show the same physical region and
+pan together. The bottom pane mirrors each board's **contents** in place around its own centre
+(so boards keep their place between the panes) and mirrors its **view window** around the middle
+of the **first board**, so panning one pane drags the other the opposite way on screen — drag the
+top left and the bottom goes right — restoring the original Story 3.5 feel. The mirror axis is
+the first board's middle (not the old whole-viewport board-centre mirror, which slid the frame
+off-board at a non-zero origin), so the first board reads identically on both sides and stays put
+while panning; boards stacked above it mirror around that axis on the bottom pane. Vertical
+panning is not mirrored — the axis is vertical.
 
 **Story 3.6 — Board and pad colours** (implemented)
 As a user, I want the board and pad colours specified so that the workspace reads consistently and

@@ -48,8 +48,10 @@ The workspace shows the board as two panes side by side: the **top side** and th
   clicks, so near-side copper underneath stays easy to hit. The far side's pins still work —
   drag one to move that package.
 - **Zoom:** mouse wheel, anchored at the cursor.
-- **Pan:** right-drag. Panning is synchronized between the panes — both move together and
-  stay on the same physical spot.
+- **Pan:** right-drag. Panning is synchronized between the panes and stays on the same physical
+  spot — but the bottom pane is a mirror, so the two drag **opposite** ways on screen: drag the
+  top left and the bottom goes right (and dragging the bottom drags the top the other way). The
+  mirror axis is the middle of the first board, which stays put; vertical panning is not mirrored.
 
 ### One side or both
 
